@@ -24,6 +24,9 @@ project, from zero to your first pushed change and beyond.
 13. [Troubleshooting](#13-troubleshooting)
 14. [Cheat sheet](#14-cheat-sheet)
 15. [Firebase: sign-in and profiles](#15-firebase-sign-in-and-profiles)
+16. [Code editors: VS Code, Antigravity IDE, Cursor](#16-code-editors-vs-code-antigravity-ide-cursor)
+17. [Updates: Node.js, Expo, packages and tools](#17-updates-nodejs-expo-packages-and-tools)
+18. [PATH: when a tool is installed but not found](#18-path-when-a-tool-is-installed-but-not-found)
 
 **How to type the command on your system**
 
@@ -83,17 +86,18 @@ The **launcher** (`dev.cmd` / `dev`) first makes sure the basics exist:
 3. If the folder does not contain the project yet, downloads it from GitHub into the folder
    (it asks first if the folder is not empty).
 
-Then **`dev setup`** walks through seven steps. Use the arrow keys, Space to tick boxes, and Enter to confirm.
+Then **`dev setup`** walks through eight steps. Use the arrow keys, Space to tick boxes, and Enter to confirm.
 
 | Step | What it does | What you do |
 |---|---|---|
 | 1. What will you work on? | Picks what to install: Frontend, Backend API, Agentic AI, Data pipelines, ML & graph | Tick your areas (Space), press Enter |
-| 2. Core tools | Confirms Node.js 20.19+ and Git are available | Nothing, unless Node is too old (it offers to update) |
+| 2. Core tools | Confirms Git and a Node.js version the Expo SDK supports (SDK 58: 22.13+, 24.3+ or 26+) | Nothing, unless Node is too old (it offers to update) |
 | 3. Your Git identity | Sets `user.name` and `user.email` for your commits | Type your full name and your **GitHub email** |
 | 4. GitHub repository | Links the folder to GitHub, applies team Git settings, tests access | A **browser sign-in window** may open: sign in to GitHub and approve |
 | 5. App | Installs the app packages (`npm ci` in `frontend/`) | Wait a few minutes the first time |
 | 6. Backend | Installs **uv**, Python 3.12 and backend packages, creates `backend/.env` | Only for backend/AI/data/ML areas |
-| 7. Optional extras | VS Code + extensions, GitHub CLI, Android emulator tools, Docker | Tick what you want; asks to add `dev` to PATH |
+| 7. Optional extras | Code editors (VS Code, Antigravity IDE, Cursor) + extensions, GitHub CLI, Antigravity CLI, Android emulator tools, Docker | Tick what you want; pick the editor dev opens files in |
+| 8. PATH and updates | Adds installed-but-not-found tools to your PATH, turns on Windows long paths, offers `dev` on PATH, then offers safe updates | Answer Yes/No; see [17](#17-updates-nodejs-expo-packages-and-tools) and [18](#18-path-when-a-tool-is-installed-but-not-found) |
 
 At the end you see a check list (the same as `dev doctor`) and a **Setup complete** box.
 Setup is safe to run again at any time; it skips what is already installed.
@@ -251,8 +255,10 @@ After each action, press Enter to return to the menu; choose **Exit** to close.
 4. Fetches GitHub, lists the new commits from teammates, takes a **backup snapshot**, and combines their work
    with yours. On a feature branch it also brings in the latest `main`.
 5. Uploads any of your commits that are not on GitHub yet.
-6. Reinstalls app packages if `package-lock.json` changed, runs `uv sync` if backend dependencies changed, and
-   adds new keys from `backend/.env.example` to your `backend/.env`.
+6. Reinstalls app packages if `package-lock.json` changed (or if your Node.js major version changed), runs
+   `uv sync` if backend dependencies changed, and adds new keys from `backend/.env.example` to your `backend/.env`.
+   At most once a day it also shows one line when updates are available (checked in the background; it never
+   slows the start).
 7. Asks what to run: **Website**, **App on my phone (Expo Go)**, **App on my phone, other network** (tunnel),
    **Android emulator**, **Backend API**, **Backend + website together**, or **Nothing**.
 8. When you stop the app with **Ctrl+C**, offers to run `finish` for you.
@@ -317,10 +323,13 @@ when you start backend work) or after reinstalling your PC.
 
 ### 5.9 `dev doctor [--deep]`
 
-Checks Core tools (Git, Node.js, npm, identity), Project (repo link, branch, GitHub access, team Git settings,
-snapshots), App (packages, Expo Go reminder), Backend (uv, Python 3.12, environment, `.env`) and Optional tools
-(VS Code, GitHub CLI, Docker, Android SDK, Java). Problems it can fix are listed and fixed after one "Yes".
-`--deep` also verifies that GitHub accepts pushes from your account.
+Checks Core tools (Git, Node.js against the Expo SDK and `.nvmrc`, npm, identity), Project (repo link, branch,
+GitHub access, team Git settings, snapshots), App (packages, Expo SDK, Expo Go reminder), Backend (uv, Python 3.12,
+environment, `.env`), Optional tools (GitHub CLI, Docker, Android SDK, Java), **Editors** (VS Code, Antigravity IDE,
+Cursor, agent rules), **PATH & system** (missing PATH entries, `ANDROID_HOME`/`JAVA_HOME`, Windows long paths, two
+Node.js installs, free disk space) and **Updates** ([section 17](#17-updates-nodejs-expo-packages-and-tools)).
+Problems it can fix are listed and fixed after one "Yes"; then it offers the available updates.
+`--deep` also verifies that GitHub accepts pushes from your account and checks for updates again right away.
 
 ### 5.10 `dev undo` (alias: `restore`)
 
@@ -368,6 +377,9 @@ Shows this guide in the terminal. Topics: `needs`, `start`, `first-day`, `daily`
   (inside `.git`, under `refs/dev/snapshots`) and are never uploaded.
 - Change your global Git settings (other than name/email when you ask): team settings are local to this repo.
 - Upload `.env` files, API keys, or files over 50 MB.
+- Change the system PATH or remove anything from your PATH: only your **user** PATH gets folders added, after a backup.
+- Move to a new Node.js major version or a new Expo SDK on its own: those are team decisions, done only through a
+  guided upgrade on a branch ([section 17](#17-updates-nodejs-expo-packages-and-tools)).
 
 ### 5.15 Files the scripts use
 
@@ -377,6 +389,10 @@ Shows this guide in the terminal. Topics: `needs`, `start`, `first-day`, `daily`
 | `scripts/dev/` | the toolkit code |
 | `.githooks/pre-commit` | blocks secrets/huge files, also for commits made from VS Code |
 | `.dev/` | your local state and logs (`.dev/logs/`), never committed |
+| `.dev/updates.json` | the last update check (refreshed at most every few hours) |
+| `.dev/backups/` | copies of your user PATH before dev changed it |
+| `.dev/downloads/` | the verified Node.js installer, when you upgrade Node.js |
+| `.nvmrc` | the team's Node.js major version (nvm, fnm and Volta read it too) |
 | `.vscode/tasks.json` | VS Code: **Terminal > Run Task > dev: Start working / Finish & upload / Sync / Menu** |
 
 <!-- topic: run -->
@@ -665,19 +681,22 @@ What `dev setup` installs for each area:
 
 | Area | Installs |
 |---|---|
-| Frontend | Node.js LTS, app packages (`frontend/node_modules`) |
+| Frontend | Node.js (a version the Expo SDK supports; the team version is in `.nvmrc`), app packages (`frontend/node_modules`) |
 | Backend / AI / Data / ML | uv, Python 3.12 (managed by uv), backend packages (`backend/.venv`), `backend/.env` |
-| Optional | VS Code + extensions, GitHub CLI, Android Studio + JDK 17, Docker Desktop |
+| Optional | VS Code / Antigravity IDE / Cursor + extensions, GitHub CLI, Antigravity CLI, Android Studio + JDK 17, Docker Desktop |
 
 Manual install commands:
 
 | Tool | Windows | macOS | Link |
 |---|---|---|---|
 | Git | `winget install --id Git.Git -e` | `brew install git` | https://git-scm.com |
-| Node.js LTS | `winget install --id OpenJS.NodeJS.LTS -e` | `brew install node` | https://nodejs.org |
+| Node.js 22 (team version) | `winget install --id OpenJS.NodeJS.22 -e` | `brew install node@22` | https://nodejs.org |
 | uv | `winget install --id astral-sh.uv -e` | `brew install uv` | https://docs.astral.sh/uv |
 | Python 3.12 | `uv python install 3.12` | `uv python install 3.12` | |
 | VS Code | `winget install --id Microsoft.VisualStudioCode -e` | `brew install --cask visual-studio-code` | https://code.visualstudio.com |
+| Antigravity IDE | `winget install --id Google.AntigravityIDE -e` | `brew install --cask antigravity-ide` | https://antigravity.google/download |
+| Antigravity CLI (`agy`) | `winget install --id Google.AntigravityCLI -e` | download page | https://antigravity.google/download |
+| Cursor | `winget install --id Anysphere.Cursor -e` | `brew install --cask cursor` | https://cursor.com/downloads |
 | GitHub CLI | `winget install --id GitHub.cli -e` | `brew install gh` | https://cli.github.com |
 | Android Studio | `winget install --id Google.AndroidStudio -e` | `brew install --cask android-studio` | https://developer.android.com/studio |
 | JDK 17 | `winget install --id Microsoft.OpenJDK.17 -e` | `brew install --cask zulu@17` | |
@@ -693,8 +712,9 @@ After installing any tool, **close the terminal and open a new one** so it is fo
 
 A real phone with Expo Go is easier. For the emulator: install Android Studio, open it once, go to
 **More Actions > Virtual Device Manager**, create a Pixel device and press Play. Then `dev run android`.
-If `adb` is not found, set `ANDROID_HOME` to the SDK folder (Windows: `%LOCALAPPDATA%\Android\Sdk`,
-macOS: `~/Library/Android/sdk`).
+If `adb` is not found, set `ANDROID_HOME` to the SDK folder (Windows: `%LOCALAPPDATA%\Android\Sdk` or
+`C:\Android\Sdk`, macOS: `~/Library/Android/sdk`). On Windows, `dev doctor` finds the SDK and offers to set
+`ANDROID_HOME` and add `platform-tools` and `emulator` to your PATH.
 
 ### Building an installable Android app (APK)
 
@@ -830,3 +850,87 @@ domains, `notification_prefs` (channels, minimum severity, digest, quiet hours w
 number), report language and number format, and consents with timestamps and a consent version. The code is in
 `frontend/src/lib/profile/types.ts`.
 
+<!-- topic: editors -->
+## 16. Code editors: VS Code, Antigravity IDE, Cursor
+
+Use whichever editor you like; all three are VS Code-family editors, so they read the project's `.vscode/`
+settings and tasks and use the same extensions.
+
+| Editor | Launcher | Notes |
+|---|---|---|
+| VS Code | `code` | The default team editor (Microsoft marketplace) |
+| Antigravity IDE | `antigravity-ide` (older installs: `antigravity`) | Google's agent-first editor; extensions come from Open VSX |
+| Cursor | `cursor` | AI editor; extensions come from Open VSX |
+
+- `dev setup` (step 7, "Code editors") installs the ones you tick, installs the recommended extensions from
+  `.vscode/extensions.json` into each, and asks which editor dev should open files in (for example to fix a merge
+  conflict). Change it any time by running `dev setup` again.
+- Antigravity and Cursor use the Open VSX marketplace. If one of the recommended extensions is not there, dev says
+  so; search for it in the editor's Extensions panel, or skip it (they are helpers, not required).
+- **Agent rules:** Antigravity reads `AGENTS.md` and `GEMINI.md` in the project root, Cursor reads `AGENTS.md`.
+  Both point to `RULES.md`, so their agents follow the team rules automatically. `dev doctor` checks the files exist.
+- **The launcher is not found** (for example `antigravity-ide` after installing): see [section 18](#18-path-when-a-tool-is-installed-but-not-found).
+
+<!-- topic: upgrade -->
+## 17. Updates: Node.js, Expo, packages and tools
+
+`dev doctor` checks for updates (cached for a few hours; `dev doctor --deep` checks again right away) and
+`dev start` shows one line a day when some are available. Two kinds:
+
+**Small updates** are offered in a list (tick what you want, Enter installs):
+
+| Update | How dev does it |
+|---|---|
+| Node.js, same major (for example 22.18 to 22.23) | The way your Node.js was installed: the official installer from nodejs.org (checksum verified; it runs in its own window **after dev closes**, because it replaces `node.exe`), or nvm / fnm / Volta |
+| Node.js to the team version in `.nvmrc` | Same as above, after the team merged a Node.js upgrade |
+| Packages that differ from what the Expo SDK expects | `npx expo install --fix`, then type-check and lint |
+| Other app packages within their version ranges | `npx expo install <package>@<version>` (never plain `npm install`), then type-check and lint |
+| Backend packages | `uv lock --upgrade-package <name>`, `uv sync`, then ruff and pytest |
+| uv itself | `uv self update` (or winget when uv came from winget) |
+| Git, GitHub CLI, editors, Java 17, Docker, Android Studio | `winget upgrade` (Windows) |
+
+A backup snapshot is taken before any package change; `dev undo` restores it. `three` stays pinned at `~0.186`
+(see RULES.md); if an update moves it, dev puts it back. Package changes are ordinary changes: test the app, then
+`dev finish`. Editors are not updated while dev runs inside one of them (that would close your terminal); use the
+editor's **Help > Check for Updates**.
+
+**Big upgrades are team decisions** (RULES.md): a new **Node.js major version** or a new **Expo SDK**. dev shows
+them and offers a **guided upgrade**, only after the team agreed:
+
+1. it creates a branch from the latest `main` (`feature/<you>-expo-sdk-NN` or `feature/<you>-node-NN`),
+2. Expo: runs `npx expo install expo@^NN.0.0` and `npx expo install --fix`, keeps `three` pinned, runs
+   `expo-doctor`, the type-check, lint and a web build. Node.js: sets `.nvmrc` and installs the new version,
+3. adds a CHANGELOG line, and tells you what to test (website, Expo Go on the phone),
+4. `dev finish` uploads the branch and offers the pull request; teammates get the upgrade after the merge
+   (for Node.js, their `dev doctor` then offers the team version).
+
+Major versions of other packages (for example a new ESLint or TypeScript) are listed but not installed: try them on
+a branch first.
+
+By hand: `npx expo install --check` (what differs from the SDK), `npx expo install --fix`, `npm outdated`,
+`uv tree --outdated --depth 1`, `winget upgrade`. Expo release notes: https://expo.dev/changelog
+
+<!-- topic: path -->
+## 18. PATH: when a tool is installed but not found
+
+"`antigravity-ide` is not recognized", "`adb` not found" or "`uv` not found" right after installing usually means
+the tool's folder is not on your PATH, or the terminal was opened before the install.
+
+1. Close the terminal and open a new one. If that does not help:
+2. Run `dev doctor`. On Windows its **PATH & system** group lists tools that are installed but not on PATH
+   (Git, Node.js, npm global commands, uv, GitHub CLI, Docker, VS Code, Antigravity IDE, Cursor, Android `adb` and
+   `emulator`, Java 17) and missing `ANDROID_HOME` / `JAVA_HOME`. Answer Yes to fix them.
+
+What dev changes and what it never does:
+
+- Only your **user** PATH is changed, never the system PATH; nothing is removed.
+- Before any change, your current user PATH is saved to `.dev/backups/user-path-<date>.txt`.
+- Entries such as `%USERPROFILE%\...` stay as they are, and folders already on PATH are not added twice.
+- It also reports (without changing them) PATH entries pointing to deleted folders, and two Node.js installs where
+  the wrong one could win.
+- Windows **long paths** (needed by deep `node_modules` folders) can be turned on from `dev doctor`; it asks for
+  administrator permission.
+
+By hand on Windows: search **Edit environment variables for your account** > **Path** > **New**, paste the folder
+(for example `%LOCALAPPDATA%\Programs\Antigravity IDE\bin`), OK, then open a new terminal. macOS/Linux: add
+`export PATH="<folder>:$PATH"` to `~/.zshrc` or `~/.bashrc`.

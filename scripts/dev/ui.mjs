@@ -44,13 +44,13 @@ export const c = {
 const U = {
   ok: '✔', fail: '✖', warn: '▲', info: 'ℹ', arrow: '›', pointer: '❯', bullet: '•',
   on: '◉', off: '○', line: '─', vline: '│', tl: '╭', tr: '╮', bl: '╰', br: '╯',
-  heavy: '━', dot: '·', ellipsis: '…', up: '↑', down: '↓',
+  heavy: '━', dot: '·', ellipsis: '…', up: '↑', down: '↓', to: '→',
   spin: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
 };
 const A = {
   ok: '+', fail: 'x', warn: '!', info: 'i', arrow: '>', pointer: '>', bullet: '*',
   on: '(*)', off: '( )', line: '-', vline: '|', tl: '+', tr: '+', bl: '+', br: '+',
-  heavy: '=', dot: '-', ellipsis: '...', up: 'up', down: 'down',
+  heavy: '=', dot: '-', ellipsis: '...', up: 'up', down: 'down', to: '->',
   spin: ['-', '\\', '|', '/'],
 };
 export const sym = new Proxy({}, { get: (_, k) => (unicodeOn() ? U : A)[k] });

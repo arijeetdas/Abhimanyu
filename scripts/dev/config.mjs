@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -16,15 +16,24 @@ export const REPO = {
 
 export const MAIN = 'main';
 
-export const MIN = { git: '2.30.0', node: '20.19.4', python: '3.12' };
+// node: the oldest version the installed Expo SDK accepts (SDK 58: ^22.13.0 || ^24.3.0 || >=26).
+// The exact range is read from frontend/node_modules/expo/package.json when it exists (see updates.mjs).
+export const MIN = { git: '2.30.0', node: '22.13.0', python: '3.12' };
+
+/** The dev script itself still runs on older Node versions so that it can upgrade them. */
+export const TOOLKIT_MIN_NODE = 18;
 
 export const PATHS = {
   frontend: path.join(ROOT, 'frontend'),
   backend: path.join(ROOT, 'backend'),
   guide: path.join(ROOT, 'docs', 'SETUP_AND_WORKFLOW.md'),
   changelog: path.join(ROOT, 'docs', 'CHANGELOG.md'),
+  nvmrc: path.join(ROOT, '.nvmrc'),
   state: path.join(ROOT, '.dev'),
   logs: path.join(ROOT, '.dev', 'logs'),
+  updates: path.join(ROOT, '.dev', 'updates.json'),
+  downloads: path.join(ROOT, '.dev', 'downloads'),
+  backups: path.join(ROOT, '.dev', 'backups'),
 };
 
 const STATE_FILE = path.join(PATHS.state, 'state.json');

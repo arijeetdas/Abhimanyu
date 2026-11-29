@@ -2,9 +2,11 @@
 // Abhimanyu team toolkit. Entry point for `dev` (Windows: dev.cmd, macOS/Linux: ./dev).
 // Zero dependencies on purpose: it must run before `npm install` has ever happened.
 
+// The script itself runs on Node 18+, so it can still upgrade an older Node; the project needs more
+// (see MIN.node in config.mjs, checked by setup and doctor). Keep this number in sync with TOOLKIT_MIN_NODE.
 const [major] = process.versions.node.split('.').map(Number);
 if (major < 18) {
-  console.error(`\n  dev needs Node.js 20 or newer (you have ${process.versions.node}).`);
+  console.error(`\n  dev needs Node.js 18 or newer to run (you have ${process.versions.node}); the project itself needs 22.13 or newer.`);
   console.error('  Install the LTS from https://nodejs.org and open a new terminal.\n');
   process.exit(1);
 }
@@ -164,7 +166,10 @@ async function dispatch(name) {
     case 'help':
       return (await import('./guide.mjs')).help(arg, COMMANDS());
     case 'hook': {
+      // Internal entry points, not commands for people: the Git pre-commit hook and the
+      // background update check that "dev start" launches at most once a day.
       if (arg === 'pre-commit') process.exitCode = (await import('./safety.mjs')).preCommitHook();
+      if (arg === 'update-check') await (await import('./updates.mjs')).refresh({ maxAgeHours: 0, quiet: true });
       return;
     }
     case 'version':

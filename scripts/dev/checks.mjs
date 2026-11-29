@@ -1,15 +1,17 @@
 // Health checks ("dev doctor") and the fixers shared with "dev setup" and "dev start".
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { loadState, MAIN, MIN, needsPython, PATHS, REPO, ROOT, saveState } from './config.mjs';
 import { explain } from './diagnose.mjs';
+import * as E from './editors.mjs';
 import * as G from './git.mjs';
+import * as P from './paths.mjs';
 import { cmpVer, isWin, run, task, versionOf, which } from './sh.mjs';
 import { install } from './tools.mjs';
 import * as ui from './ui.mjs';
+import * as U from './updates.mjs';
 
 const exists = (p) => fs.existsSync(p);
 const mtime = (p) => (exists(p) ? fs.statSync(p).mtimeMs : 0);
@@ -127,6 +129,7 @@ export async function connectRepo() {
 
 export async function installFrontend() {
   if (frontendDeps() === 'na') return true;
+  if (frontendDeps() === 'missing' && !(await P.ensureSpace(2, 'Installing the app packages'))) return false;
   let r = await task('Installing app dependencies (npm ci, first time takes a few minutes)', 'npm', ['ci', '--no-audit', '--no-fund'], {
     cwd: PATHS.frontend,
     done: 'App dependencies installed',
@@ -178,16 +181,6 @@ export function syncEnvFile(dir, target = '.env') {
 
 // ─── Doctor ──────────────────────────────────────────────────────────────────
 
-function androidSdk() {
-  const candidates = [
-    process.env.ANDROID_HOME,
-    process.env.ANDROID_SDK_ROOT,
-    isWin ? path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk') : null,
-    process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Android', 'sdk') : path.join(os.homedir(), 'Android', 'Sdk'),
-  ].filter(Boolean);
-  return candidates.find((p) => exists(path.join(p, 'platform-tools')));
-}
-
 /** Gather all checks. Each: { group, label, status: ok|warn|fail|info, detail, fix?, manual? } */
 export function collect({ deep = false } = {}) {
   const roles = loadState().roles || ['frontend'];
@@ -200,9 +193,18 @@ export function collect({ deep = false } = {}) {
     fix: { label: 'Install Git', run: () => install('git') },
   });
   const nv = process.versions.node;
-  add('Core tools', 'Node.js', cmpVer(nv, MIN.node) >= 0 ? 'ok' : 'fail', cmpVer(nv, MIN.node) >= 0 ? nv : `${nv} (need ${MIN.node}+)`, {
-    fix: { label: 'Install Node.js LTS (then reopen the terminal)', run: () => install('node') },
-  });
+  const { range, from } = U.nodeRange();
+  const team = U.teamNodeMajor();
+  const nMajor = Number(nv.split('.')[0]);
+  const supported = U.satisfies(nv, range);
+  const behindTeam = supported && team && nMajor < team;
+  add(
+    'Core tools',
+    'Node.js',
+    !supported ? 'fail' : behindTeam ? 'warn' : 'ok',
+    !supported ? `${nv} (${from} needs ${range})` : `${nv}${team && nMajor !== team ? ` (the team uses ${team}, see .nvmrc)` : ''}`,
+    { fix: !supported || behindTeam ? { label: 'Install the right Node.js version (dev closes for the installer)', run: U.installNodeFor, last: true } : undefined },
+  );
   const npmv = versionOf('npm');
   add('Core tools', 'npm', npmv ? 'ok' : 'fail', npmv || 'not found (comes with Node.js)');
   const id = G.identity();
@@ -240,7 +242,15 @@ export function collect({ deep = false } = {}) {
     add('App (frontend)', 'Dependencies', fd === 'ok' ? 'ok' : fd === 'missing' ? 'fail' : 'warn', { ok: 'installed', missing: 'not installed', stale: 'out of date (teammates changed packages)' }[fd], {
       fix: { label: 'Install app dependencies', run: installFrontend },
     });
-    add('App (frontend)', 'Phone testing', 'info', 'install "Expo Go" from the Play Store / App Store');
+    const expo = (() => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(PATHS.frontend, 'node_modules', 'expo', 'package.json'), 'utf8')).version;
+      } catch {
+        return null;
+      }
+    })();
+    if (expo) add('App (frontend)', 'Expo SDK', 'ok', `SDK ${expo.split('.')[0]} (expo ${expo})`);
+    add('App (frontend)', 'Phone testing', 'info', `install "Expo Go" from the Play Store / App Store${expo ? ` (it must support SDK ${expo.split('.')[0]})` : ''}`);
   }
 
   // Backend
@@ -266,13 +276,17 @@ export function collect({ deep = false } = {}) {
 
   // Optional
   const optional = (label, present, detail, note) => add('Optional', label, present ? 'ok' : 'info', present ? detail : note);
-  optional('VS Code', !!which('code'), 'installed', 'not on PATH (recommended editor)');
   optional('GitHub CLI', !!which('gh'), 'installed', 'not installed (handy for pull requests)');
   optional('Docker', !!which('docker'), 'installed', 'not installed (only for local Postgres/Redis/Neo4j)');
-  const sdk = androidSdk();
+  const sdk = P.androidSdk();
   optional('Android SDK', !!sdk, sdk || '', 'not found (only for the Android emulator)');
+  const jdk = P.jdkHome();
   const jv = which('java') ? versionOf('java', ['-version']) : null;
-  optional('Java (JDK 17)', !!jv, jv || '', 'not found (only for local Android builds)');
+  optional('Java (JDK 17)', !!(jv || jdk), jv || jdk || '', 'not found (only for local Android builds)');
+
+  E.doctorRows(add);
+  P.doctorRows(add);
+  U.doctorRows(add);
   return res;
 }
 
@@ -299,31 +313,37 @@ export function printChecks(results) {
 
 export async function doctor({ deep = false } = {}) {
   ui.section('Doctor: checking your setup');
+  await U.refresh({ maxAgeHours: deep ? 0 : 6 });
   let results = collect({ deep });
   printChecks(results);
 
   for (const r of results.filter((x) => x.output)) explain(r.output, { fallbackTitle: `${r.label}: failed` });
 
-  const fixable = results.filter((r) => (r.status === 'fail' || r.status === 'warn') && r.fix);
+  // Node.js goes last: its installer closes dev so it can replace node.exe.
+  const fixable = results
+    .filter((r) => (r.status === 'fail' || r.status === 'warn') && r.fix)
+    .sort((a, b) => Number(!!a.fix.last) - Number(!!b.fix.last));
   const manual = results.filter((r) => (r.status === 'fail' || r.status === 'warn') && !r.fix && r.manual);
   for (const m of manual) ui.hint(`${m.label}: ${m.manual}`);
   if (!fixable.length) {
     if (!results.some((r) => r.status === 'fail')) ui.ok(ui.c.bold('Everything needed is in place.'));
-    return results;
-  }
-  ui.blank();
-  for (const f of fixable) ui.hint(`${f.label}: ${f.fix.label}`);
-  if (!(await ui.confirm(`Fix ${fixable.length === 1 ? 'this' : `these ${fixable.length}`} automatically now?`, true))) return results;
-  for (const f of fixable) {
-    ui.log(`\n  ${ui.c.bold(f.fix.label)}`);
-    try {
-      await f.fix.run();
-    } catch (e) {
-      ui.fail(e.message);
+  } else {
+    ui.blank();
+    for (const f of fixable) ui.hint(`${f.label}: ${f.fix.label}`);
+    if (await ui.confirm(`Fix ${fixable.length === 1 ? 'this' : `these ${fixable.length}`} automatically now?`, true)) {
+      for (const f of fixable) {
+        ui.log(`\n  ${ui.c.bold(f.fix.label)}`);
+        try {
+          await f.fix.run();
+        } catch (e) {
+          ui.fail(e.message);
+        }
+      }
+      ui.section('Doctor: after fixes');
+      results = collect({ deep: false });
+      printChecks(results);
     }
   }
-  ui.section('Doctor: after fixes');
-  results = collect({ deep: false });
-  printChecks(results);
+  await U.offer();
   return results;
 }

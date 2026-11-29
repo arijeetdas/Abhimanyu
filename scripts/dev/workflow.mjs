@@ -6,10 +6,12 @@ import path from 'node:path';
 import * as C from './checks.mjs';
 import { loadState, MAIN, needsPython, PATHS, ROOT, saveState } from './config.mjs';
 import { explain, matches } from './diagnose.mjs';
+import * as E from './editors.mjs';
 import * as G from './git.mjs';
 import { report, scanStaged, stagedFiles } from './safety.mjs';
 import { openTerminal, openUrl, run, runLive, task, which } from './sh.mjs';
 import * as ui from './ui.mjs';
+import * as U from './updates.mjs';
 
 const { c, sym } = ui;
 
@@ -159,15 +161,15 @@ export async function resolveConflicts(mode, target, before) {
         }),
         '',
         'Git marked both versions inside each file:',
-        `${c.gray('<<<<<<<')}  ${side.current}   ${c.gray('(VS Code: "Current")')}`,
+        `${c.gray('<<<<<<<')}  ${side.current}   ${c.gray('(editor button: "Current")')}`,
         `${c.gray('|||||||')}  the original text`,
         `${c.gray('=======')}`,
-        `${c.gray('>>>>>>>')}  ${side.incoming}   ${c.gray('(VS Code: "Incoming")')}`,
+        `${c.gray('>>>>>>>')}  ${side.incoming}   ${c.gray('(editor button: "Incoming")')}`,
       ],
       { title: 'Merge conflict', tone: 'yellow' },
     );
     const options = [
-      { value: 'edit', label: 'Fix it myself in the editor (recommended)', hint: which('code') ? 'opens the files in VS Code' : 'open the files in your editor' },
+      { value: 'edit', label: 'Fix it myself in the editor (recommended)', hint: E.preferred() ? `opens the files in ${E.preferredName()}` : 'open the files in your editor' },
       { value: 'each', label: 'Decide file by file', hint: 'keep mine or keep theirs per file' },
       { value: 'mine', label: 'Keep MY version of all of them', hint: 'teammate edits in these files are dropped' },
       { value: 'team', label: 'Keep the TEAM version of all of them', hint: 'your edits here are dropped (a backup exists)' },
@@ -178,9 +180,8 @@ export async function resolveConflicts(mode, target, before) {
     const choice = await ui.select('How do you want to fix it?', options, { initial: ui.interactive() ? 0 : 4 });
 
     if (choice === 'edit') {
-      if (which('code')) run('code', ['-r', ROOT, ...files.map((f) => path.join(ROOT, f))], { quiet: true });
-      else ui.hint(`Open these in your editor: ${files.join(', ')}`);
-      ui.hint('VS Code shows buttons above each conflict: Accept Current / Accept Incoming / Accept Both.');
+      if (!E.openFiles(files)) ui.hint(`Open these in your editor: ${files.join(', ')}`);
+      ui.hint('VS Code, Antigravity and Cursor show buttons above each conflict: Accept Current / Accept Incoming / Accept Both.');
       ui.hint('Or click "Resolve in Merge Editor" at the bottom right of the file.');
       await ui.pause('Fix and SAVE the files, then press Enter here');
       const still = files.filter(G.hasMarkers);
@@ -307,6 +308,11 @@ export async function syncCore({ push = true } = {}) {
 /** Install packages again when teammates changed them, and add new .env settings. */
 async function refreshDeps(changedFiles = []) {
   const roles = loadState().roles || ['frontend'];
+  const nodeMove = U.nodeMajorChanged();
+  if (nodeMove && C.frontendDeps() !== 'missing') {
+    ui.info(`Node.js changed from ${nodeMove.before} to ${nodeMove.now}. Reinstalling the app packages so they match...`);
+    await C.installFrontend();
+  }
   const fd = C.frontendDeps();
   const pkgChanged = changedFiles.some((f) => /^frontend\/package(-lock)?\.json$/.test(f));
   if (fd === 'stale' || (fd === 'ok' && pkgChanged) || (fd === 'missing' && roles.includes('frontend'))) {
@@ -409,6 +415,7 @@ export async function start(opts = {}) {
   } else result = await syncCore({ push: true });
 
   await refreshDeps(result.changedFiles);
+  U.dailyNotice();
 
   let target = opts.target;
   if (!target) {
@@ -433,14 +440,15 @@ export async function sync() {
   if (G.status().length) ui.hint(`You still have unsaved changes. Upload them with ${launcher} finish.`);
 }
 
-function addChangelogEntry(kind, text) {
+/** kind: 'feat' -> Added, 'fix' -> Fixed, 'changed' -> Changed (under [Unreleased]). */
+export function addChangelogEntry(kind, text) {
   if (!fs.existsSync(PATHS.changelog)) return false;
   const lines = fs.readFileSync(PATHS.changelog, 'utf8').split(/\r?\n/);
   const startIdx = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
   if (startIdx < 0) return false;
   let endIdx = lines.findIndex((l, i) => i > startIdx && /^## /.test(l));
   if (endIdx < 0) endIdx = lines.length;
-  const heading = kind === 'fix' ? 'Fixed' : 'Added';
+  const heading = kind === 'fix' ? 'Fixed' : kind === 'changed' ? 'Changed' : 'Added';
   let h = lines.findIndex((l, i) => i > startIdx && i < endIdx && new RegExp(`^### ${heading}\\b`).test(l));
   if (h < 0) {
     lines.splice(startIdx + 1, 0, '', `### ${heading}`);

@@ -262,6 +262,11 @@ for f in scripts/dev/*.mjs; do node --check "$f"; done   # when touching the too
   side panel use a `width` with `flexShrink: 0`.
 - Reanimated `entering` animations on web can leave content stuck at opacity 0 after hydration. Do not use them
   for content that must be visible (hero text, page bodies); keep them native-only.
+- Expo decides the supported Node.js range (SDK 58: `^22.13.0 || ^24.3.0 || >=26`), not the Node.js release
+  schedule. The team version lives in `.nvmrc`; changing it, or the Expo SDK, goes through the guided upgrade in
+  `dev doctor` on a branch.
+- Antigravity IDE's launcher is `antigravity-ide` (older installs: `antigravity`); it and Cursor use Open VSX, so
+  some VS Code extensions may be missing there. Never update an editor from a terminal running inside it.
 - Until the API serves real data, screens read `src/lib/sample/` (fictional companies only, labelled as sample
   data). Keep its types in the shape of `docs/API_SPECIFICATION.md` so the swap to the API is a data change only.
 

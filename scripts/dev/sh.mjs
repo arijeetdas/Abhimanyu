@@ -12,11 +12,12 @@ export const isMac = process.platform === 'darwin';
 export const isLinux = !isWin && !isMac;
 
 // On Windows these are .cmd shims; Node refuses to spawn .cmd files without a shell.
-const NEEDS_SHELL = new Set(['npm', 'npx', 'code', 'winget']);
+const NEEDS_SHELL = new Set(['npm', 'npx', 'code', 'winget', 'antigravity', 'antigravity-ide', 'cursor', 'agy']);
 const quoteWin = (a) => (a === '' ? '""' : /[\s"&|<>^()]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 
 function prep(cmd, args) {
-  if (isWin && NEEDS_SHELL.has(cmd)) return { file: [cmd, ...args.map(quoteWin)].join(' '), args: [], shell: true };
+  // Editor launchers are often called by full path (e.g. ...\Antigravity IDE\bin\antigravity-ide.cmd).
+  if (isWin && (NEEDS_SHELL.has(cmd) || /\.(cmd|bat)$/i.test(cmd))) return { file: [cmd, ...args].map(quoteWin).join(' '), args: [], shell: true };
   return { file: cmd, args, shell: false };
 }
 
@@ -128,6 +129,41 @@ export function task(title, cmd, args = [], { cwd = ROOT, env, done, showTailOnF
   });
 }
 
+/** Run and capture output without blocking (used to run several update checks at once). Never rejects. */
+export function runAsync(cmd, args = [], { cwd = ROOT, env, timeout = 120000 } = {}) {
+  const p = prep(cmd, args);
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let child;
+    try {
+      child = spawn(p.file, p.args, { cwd, env: { ...process.env, ...env }, shell: p.shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      resolve({ code: -1, ok: false, stdout: '', stderr: String(e.message), output: String(e.message), missing: true });
+      return;
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeout);
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    const done = (code, missing = false) => {
+      clearTimeout(timer);
+      const res = { code, ok: code === 0 && !timedOut, stdout, stderr, missing, timedOut };
+      res.output = (stdout + '\n' + stderr).trim() + (timedOut ? '\n(timed out)' : '');
+      logLine(`$ (async) ${cmd} ${args.join(' ')}  -> ${code}${timedOut ? ' (timed out)' : ''}`);
+      resolve(res);
+    };
+    child.on('error', (e) => {
+      stderr += String(e.message);
+      done(-1, e.code === 'ENOENT');
+    });
+    child.on('close', (code) => done(code ?? -1));
+  });
+}
+
 /** Path of an executable on PATH, or null. */
 export function which(cmd) {
   const r = isWin
@@ -163,7 +199,7 @@ export function refreshPath() {
       ['-NoProfile', '-Command', "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"],
       { quiet: true, timeout: 20000 },
     );
-    if (r.ok) extra.push(...r.stdout.trim().split(';'));
+    if (r.ok) extra.push(...r.stdout.trim().split(';').map((p) => p.replace(/%([^%]+)%/g, (m, v) => process.env[v] ?? m)));
     extra.push('C:\\Program Files\\Git\\cmd', 'C:\\Program Files\\nodejs', path.join(os.homedir(), '.local', 'bin'));
   } else {
     extra.push('/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local', 'bin'), path.join(os.homedir(), '.cargo', 'bin'));

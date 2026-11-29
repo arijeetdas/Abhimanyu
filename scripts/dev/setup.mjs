@@ -1,51 +1,21 @@
 // "dev setup": one guided pass that installs and configures everything for this PC.
-import fs from 'node:fs';
-import path from 'node:path';
-
 import * as C from './checks.mjs';
-import { loadState, MIN, needsPython, PATHS, REPO, ROLES, ROOT, saveState, VERSION } from './config.mjs';
+import { loadState, needsPython, PATHS, REPO, ROLES, saveState, VERSION } from './config.mjs';
+import * as E from './editors.mjs';
 import * as G from './git.mjs';
-import { cmpVer, isWin, run, task, which } from './sh.mjs';
+import * as P from './paths.mjs';
+import { isWin, run, which } from './sh.mjs';
 import { install } from './tools.mjs';
 import * as ui from './ui.mjs';
+import * as U from './updates.mjs';
 
 const EXTRAS = [
-  { value: 'code', label: 'VS Code + recommended extensions', hint: 'the team editor' },
+  { value: 'editors', label: 'Code editors + recommended extensions', hint: 'VS Code, Antigravity IDE and/or Cursor' },
   { value: 'gh', label: 'GitHub CLI', hint: 'sign in to GitHub and open pull requests from the terminal' },
-  { value: 'android', label: 'Android emulator tools', hint: 'Android Studio + JDK 17 (~5 GB, optional: phones can use Expo Go)' },
+  { value: 'agy', label: 'Antigravity CLI (agy)', hint: "Google's coding agent in the terminal (optional)" },
+  { value: 'android', label: 'Android emulator tools', hint: 'Android Studio + JDK 17 (~10 GB, optional: phones can use Expo Go)' },
   { value: 'docker', label: 'Docker Desktop', hint: 'run Postgres/Redis/Neo4j locally (optional)' },
 ];
-
-async function installVsCodeExtensions() {
-  if (!which('code')) return;
-  let recs = [];
-  try {
-    recs = JSON.parse(fs.readFileSync(path.join(ROOT, '.vscode', 'extensions.json'), 'utf8')).recommendations || [];
-  } catch {
-    return;
-  }
-  const installed = new Set(run('code', ['--list-extensions'], { quiet: true }).stdout.toLowerCase().split(/\r?\n/));
-  const todo = recs.filter((r) => !installed.has(r.toLowerCase()));
-  if (!todo.length) return ui.ok('VS Code extensions already installed');
-  for (const ext of todo) await task(`VS Code extension ${ext}`, 'code', ['--install-extension', ext, '--force'], { done: `Installed ${ext}` });
-}
-
-async function addAbhiToPath() {
-  if (isWin) {
-    const p = ROOT.replace(/'/g, "''");
-    const r = run('powershell', [
-      '-NoProfile',
-      '-Command',
-      `$p=[Environment]::GetEnvironmentVariable('Path','User'); if (-not $p) { $p='' }; if (-not (($p -split ';') -contains '${p}')) { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';${p}'), 'User'); 'added' } else { 'present' }`,
-    ]);
-    if (r.ok) ui.ok(`"dev" works from any new terminal ${ui.c.gray('(you can type dev instead of .\\dev)')}`);
-    else ui.warn('Could not update PATH. You can always run .\\dev from the project folder.');
-  } else {
-    const rc = process.env.SHELL?.includes('zsh') ? '~/.zshrc' : '~/.bashrc';
-    ui.info('To type "dev" from anywhere, add this line to ' + rc + ':');
-    ui.cmd(`alias dev="${ROOT}/dev"`);
-  }
-}
 
 export async function setup() {
   ui.banner(`Setup ${ui.sym.dot} v${VERSION}`);
@@ -62,7 +32,7 @@ export async function setup() {
   );
 
   const state = loadState();
-  const TOTAL = 7;
+  const TOTAL = 8;
 
   // 1 ─ Roles
   ui.step(1, TOTAL, 'What will you work on?');
@@ -75,13 +45,14 @@ export async function setup() {
 
   // 2 ─ Core tools
   ui.step(2, TOTAL, 'Core tools');
-  ui.ok(`Node.js ${process.versions.node}`);
-  if (cmpVer(process.versions.node, MIN.node) < 0) {
-    ui.warn(`Node.js ${MIN.node} or newer is required.`);
-    if (await ui.confirm('Install the latest Node.js LTS now?', true)) await install('node');
+  const { range, from } = U.nodeRange();
+  if (!U.satisfies(process.versions.node, range)) {
+    ui.warn(`Node.js ${process.versions.node} is not supported: ${from} needs ${range}.`);
+    if (await ui.confirm('Install a supported Node.js version now?', true)) await U.installNodeFor();
     ui.info('Close this terminal, open a new one, and run dev setup again.');
     return;
   }
+  ui.ok(`Node.js ${process.versions.node}`);
   ui.ok(`Git ${run('git', ['--version'], { quiet: true }).stdout.replace(/[^\d.]+/g, ' ').trim().split(' ')[0]}`);
 
   // 3 ─ Identity
@@ -129,14 +100,12 @@ export async function setup() {
   // 7 ─ Extras
   ui.step(7, TOTAL, 'Optional extras');
   const picks = await ui.multiselect(
-    'Install any of these?',
-    EXTRAS.map((e) => ({ ...e, checked: e.value === 'code' && !which('code') })),
+    'Install or set up any of these?',
+    EXTRAS.map((e) => ({ ...e, checked: e.value === 'editors' })),
   );
   for (const p of picks) {
-    if (p === 'code') {
-      if (!which('code')) await install('code');
-      await installVsCodeExtensions();
-    }
+    if (p === 'editors') await E.setupEditors();
+    if (p === 'agy' && !which('agy')) await install('agy');
     if (p === 'gh') {
       if (!which('gh')) await install('gh');
       if (which('gh') && !run('gh', ['auth', 'status'], { quiet: true }).ok) {
@@ -145,14 +114,32 @@ export async function setup() {
         run('gh', ['auth', 'setup-git'], { quiet: true });
       }
     }
-    if (p === 'android') {
-      if (!which('java')) await install('jdk');
+    if (p === 'android' && (await P.ensureSpace(12, 'Android Studio and an emulator'))) {
+      if (!P.jdkHome()) await install('jdk');
       await install('androidStudio');
       ui.hint('Open Android Studio once > More Actions > Virtual Device Manager > create a Pixel device.');
     }
-    if (p === 'docker') await install('docker');
+    if (p === 'docker' && (await P.ensureSpace(5, 'Docker Desktop'))) await install('docker');
   }
-  if (await ui.confirm('Let me type "dev" from any terminal (adds this folder to your PATH)?', isWin)) await addAbhiToPath();
+
+  // 8 ─ PATH and updates
+  ui.step(8, TOTAL, 'PATH and updates');
+  if (isWin) {
+    const st = P.stored();
+    const s = P.scan(st);
+    if (s.missing.length || s.env.length) {
+      for (const m of s.missing) ui.warn(`${m.label} is installed but not on PATH (${m.dir})`);
+      for (const e of s.env) ui.warn(`${e.name} is not set (${e.why})`);
+      if (await ui.confirm('Fix this in your user PATH? (your current PATH is backed up first)', true)) await P.fixAll();
+    } else if (st) ui.ok('Every installed tool can be found on PATH');
+    if (st && st.longPaths !== 1) {
+      ui.warn('Windows long paths are off; deep node_modules folders can fail to install.');
+      if (await ui.confirm('Turn them on? (asks for administrator permission)', true)) await P.enableLongPaths();
+    }
+  }
+  if (await ui.confirm('Let me type "dev" from any terminal (adds this folder to your PATH)?', isWin)) await P.addProjectToPath();
+  await U.refresh({ maxAgeHours: 6 });
+  await U.offer();
 
   saveState({ setupDone: true, setupVersion: VERSION, setupAt: new Date().toISOString() });
 
