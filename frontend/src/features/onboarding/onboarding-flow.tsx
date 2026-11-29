@@ -95,7 +95,7 @@ function Flow() {
   );
 
   const content = (
-    <Animated.View key={def.id} entering={FadeIn.duration(Motion.enter).easing(Motion.easing)} style={styles.content}>
+    <Animated.View key={def.id} entering={Platform.OS === 'web' ? undefined : FadeIn.duration(Motion.enter).easing(Motion.easing)} style={styles.content}>
       <View style={styles.heading}>
         {step > 0 && step < STEPS.length - 1 && (
           <Text variant="meta" mono tone="textMuted">

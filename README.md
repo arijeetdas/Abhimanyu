@@ -282,6 +282,7 @@ The project's technical documentation is maintained in the `docs/` directory.
 |---|---|
 | 🤖 [`AGENT.md`](docs/AGENT.md) | AI agent instructions and behavioral guidelines |
 | 🧠 [`AI_SYSTEM_DESIGN.md`](docs/AI_SYSTEM_DESIGN.md) | AI system design and intelligence architecture |
+| 🧪 [`AI_MODEL_PLAN.md`](docs/AI_MODEL_PLAN.md) | Which models each agent and screen uses, costs, privacy rules (proposal) |
 | 🔌 [`API_SPECIFICATION.md`](docs/API_SPECIFICATION.md) | Backend API specifications |
 | 🏛️ [`ARCHITECTURE.md`](docs/ARCHITECTTURE.md) | Overall system architecture |
 | 📝 [`CHANGELOG.md`](docs/CHANGELOG.md) | Project version history and updates |

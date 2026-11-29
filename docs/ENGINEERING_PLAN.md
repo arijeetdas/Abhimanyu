@@ -128,7 +128,9 @@ Exit criteria: everyone can run app + API locally, the first `feat` commits from
 | `/` | Landing page (shader hero, sample Red Flag report, how it works, domains, agents, safety rules) | No landing page: redirects to log in, onboarding or home | `src/app/index.tsx` -> `src/features/entry/entry(.web).tsx` |
 | `/login`, `/register`, `/forgot-password` | yes | yes | `src/app/(auth)/` |
 | `/onboarding` | yes | yes | `src/features/onboarding/` |
-| `/home` | placeholder ("Successful") on the animated backdrop | same | `src/app/(app)/home.tsx` |
+| `/home` | Feed: companies ranked for the user's profile (watchlist, then followed sectors), filters All / Watchlist / Needs review (`?filter=`) | same | `src/app/(app)/home.tsx` -> `src/features/feed/` |
+| `/company/[ticker]` | Company report: one shared dashboard, only the data changes (score and band, domain scores, flags with evidence, possible links, 8-quarter history, sources, coverage) | same | `src/app/(app)/company/[ticker].tsx` -> `src/features/company/` |
+| `/company` | redirects to the last report opened | same | `src/app/(app)/company/index.tsx` |
 
 - **Landing is web only by construction.** `index.tsx` re-exports `features/entry/entry`; Metro resolves
   `entry.web.tsx` for the website and `entry.tsx` for the app, so the landing page code is never in the app bundle
@@ -148,14 +150,22 @@ Exit criteria: everyone can run app + API locally, the first `feat` commits from
 - **Design system.** `src/constants/theme.ts` (ink neutrals, one teal accent, IBM Plex Sans + Mono, 4px grid,
   one easing curve) and `src/components/ui/` (Text, Button, TextField, ChoiceCard, Chip, CheckRow, Segmented,
   EvidenceTag, Notice). The signature detail is the mono evidence tag (`AR FY25 · p.142`) next to every claim.
+- **App shell.** `src/features/app-shell/`: a sidebar on desktop (Feed, Company reports, Watchlist, Needs review,
+  profile card with API status) and a bottom bar on phones (Feed, Reports, Ask). It also owns the **Ask
+  Abhimanyu** panel (right drawer on desktop, full screen on phones) and the **Account** panel (profile, API
+  status, change onboarding answers, sign out).
+- **Sample data, clearly labelled.** `src/lib/sample/companies.ts` holds seven fictional companies (`EXTEX`,
+  `VIREO`, ...) in the shape the API will return; `src/lib/sample/assistant.ts` builds Ask answers from it (evidence
+  with every answer, no buy/sell advice, missing data stated as missing). Score visuals shared by the landing
+  preview, feed and report are in `src/components/score/score-parts.tsx`.
 
 ### 6.2 Next steps
 
-1. **Home and data layer**: replace the placeholder home with the real dashboard; `@tanstack/react-query` with a
-   typed client in `src/lib/api.ts`; types mirror `API_SPECIFICATION.md` (later generated from FastAPI's OpenAPI
-   schema with `openapi-typescript`). The backend verifies Firebase ID tokens instead of issuing passwords itself.
-2. **Navigation**: tabs on mobile (Home, Search, Alerts, Reports), top bar on web; company report at
-   `src/app/(app)/company/[ticker].tsx`.
+1. **Data layer**: replace `src/lib/sample/` with `@tanstack/react-query` and a typed client in `src/lib/api.ts`;
+   types mirror `API_SPECIFICATION.md` (later generated from FastAPI's OpenAPI schema with `openapi-typescript`).
+   The `Company` type in `companies.ts` is the contract the screens already use. The backend verifies Firebase ID
+   tokens instead of issuing passwords itself. The Ask panel then calls the agents instead of `assistant.ts`.
+2. **Navigation**: add Search and Alerts to the sidebar and bottom bar.
 3. **Graph + PDF**: `RelationshipGraph` and `EvidencePdf` as DOM components, like the shader backdrop.
 4. **Offline + push**: persist the query cache; `expo-notifications` for alerts (needs `google-services.json`).
 5. **Settings**: edit every onboarding answer, withdraw consents, export and delete data (DPDP Act).

@@ -23,7 +23,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Log in, register and password reset screens; route guards with `Stack.Protected`.
 - Auth with Firebase Authentication and Firestore profiles, plus a demo mode that works without Firebase keys.
 - Ten-step onboarding (role, experience and explanation style, goals, markets, sectors, watchlist and holdings, red-flag domains, alert channels and timing, language, number format, DPDP consents) with progress saved after each step.
-- Placeholder home screen ("Successful") on the same animated backdrop.
+- Home feed (`/home`): companies ranked for the user's profile (watchlist, then followed sectors), filters All / Watchlist / Needs review, summaries in the user's explanation style, top flag with its evidence tag, and a list of watchlist symbols not analysed yet.
+- Company report (`/company/[ticker]`): one shared dashboard for every company (Red Flag Score and band scale, change vs last quarter and last year, domain scores, flags with severity labels and evidence, verified and possible links, 8-quarter history, sources, data coverage) and a company switcher.
+- App shell: sidebar on desktop, bottom bar on phones, an Account panel (profile, API status, change answers, sign out) and an **Ask Abhimanyu** preview panel that answers from sample data with sources and never gives buy/sell advice.
+- `docs/AI_MODEL_PLAN.md` (proposal): models per agent and per screen element, current Gemini IDs (2.5 Flash is deprecated from 1 Dec 2026), embeddings, privacy rules for model calls, cost estimate, build order and open team decisions.
+- Sample data on seven fictional companies (`src/lib/sample/`) and shared score visuals (`src/components/score/`), also used by the landing page preview.
 - Design system: ink palette, IBM Plex Sans and Mono, UI components and the evidence tag.
 - `dev` team toolkit (`dev.cmd` / `dev` + `scripts/dev/`): one-command setup, start/sync/finish workflow, guided conflict resolution, safety snapshots, undo/rescue, doctor, and `dev help` manual.
 - Expo universal app in `frontend/` (website + Android + iOS) with Abhimanyu design tokens, Overview and Search screens, and a live backend health check.
@@ -40,12 +44,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - Frontend stack: one Expo (React Native, TypeScript) codebase for the web dashboard and the Android/iOS app (see `ENGINEERING_PLAN.md`). Flutter/Dart are not used in this project; all docs updated accordingly.
 - Team toolkit command renamed from `abhi` to `dev` (`dev.cmd`, `dev`, `scripts/dev/`); local state moves from `.abhi/` to `.dev/` automatically. `docs/DEVELOPER_GUIDE.md` merged into `docs/SETUP_AND_WORKFLOW.md`.
+- Placeholder home screen replaced by the feed.
+- Landing page and onboarding no longer use entrance animations on the website, so content can never stay hidden; scrollbars are hidden on the website (scrolling still works).
+- Log in, register and password reset no longer mention demo mode.
 
 ### Fixed
 - Landing page returned HTTP 500 on the dev server (`dev run web`): link buttons passed a style array to `<Link asChild>`; styles are now flattened.
 - Pinned `three` to ~0.186: three 0.187 removed the `cube_uv_reflection_fragment` shader chunk that `@shadergradient/react` needs, which left the gradient blank.
 - Toolkit: Windows short (8.3) folder paths made a valid clone look unlinked, which could reset the branch during a sync; paths are now compared after full expansion, and an existing `.git` is never re-initialised.
 - Backend: empty values in `backend/.env` no longer break settings loading.
+- Reloading a page inside the app returned HTTP 500 on the dev server (style array on the bottom bar's `<Link asChild>`); the Ask panel rendered off screen on desktop; duplicate source tags caused React key warnings.
 
 ### Security
 - _Nothing yet._

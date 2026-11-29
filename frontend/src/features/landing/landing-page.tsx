@@ -1,12 +1,11 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { ShaderBackdrop } from '@/components/backdrop/shader-backdrop';
 import { Button } from '@/components/ui/button';
 import { Divider, EvidenceTag, Wordmark } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
-import { Motion, Radius } from '@/constants/theme';
+import { Radius } from '@/constants/theme';
 import { useLayout } from '@/hooks/use-layout';
 import { useTheme } from '@/hooks/use-theme';
 import { DOMAINS } from '@/lib/profile/options';
@@ -41,7 +40,7 @@ const web = Platform.OS === 'web';
 
 export function LandingPage() {
   const t = useTheme();
-  const { isDesktop, isTablet, mounted } = useLayout();
+  const { isDesktop, isTablet } = useLayout();
   const { status, onboarded } = useAuth();
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [offsets, setOffsets] = useState<Record<string, number>>({});
@@ -95,9 +94,7 @@ export function LandingPage() {
         </View>
 
         <View style={[container, styles.heroBody, isDesktop && styles.heroBodyDesktop]}>
-          <Animated.View
-            entering={mounted ? FadeInDown.duration(Motion.enter).easing(Motion.easing).withInitialValues({ transform: [{ translateY: 10 }] }) : undefined}
-            style={[styles.heroText, isDesktop && { flex: 1, maxWidth: 600 }]}>
+          <View style={[styles.heroText, isDesktop && { flex: 1, maxWidth: 600 }]}>
             <Text variant="meta" mono tone="textSecondary">
               NSE · BSE · Forensic intelligence
             </Text>
@@ -124,13 +121,11 @@ export function LandingPage() {
                 Every flag points to the filing page, metric or relationship behind it
               </Text>
             </View>
-          </Animated.View>
+          </View>
 
-          <Animated.View
-            entering={mounted ? FadeInDown.delay(Motion.stagger * 2).duration(Motion.enter).easing(Motion.easing).withInitialValues({ transform: [{ translateY: 12 }] }) : undefined}
-            style={[isDesktop ? { width: 460 } : { width: '100%', maxWidth: 520 }]}>
+          <View style={[isDesktop ? { width: 460 } : { width: '100%', maxWidth: 520 }]}>
             <ScorePreview compact={!isTablet} />
-          </Animated.View>
+          </View>
         </View>
       </View>
 
@@ -281,7 +276,7 @@ const styles = StyleSheet.create({
   navLinks: { flexDirection: 'row', gap: 4, marginLeft: 24 },
   navLink: { paddingHorizontal: 12, height: 36, justifyContent: 'center', borderRadius: Radius.md },
   navActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
-  heroBody: { flex: 1, gap: 48, paddingTop: 48, zIndex: 1 },
+  heroBody: { flex: 1, gap: 48, paddingTop: 48, zIndex: 1, position: 'relative' },
   heroBodyDesktop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 32 },
   heroText: { gap: 20 },
   ctaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 },

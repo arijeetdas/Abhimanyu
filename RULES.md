@@ -89,12 +89,12 @@ Abhimanyu/
 │       │   ├── index.tsx    "/" -> features/entry/entry(.web).tsx
 │       │   ├── (auth)/      login, register, forgot-password (signed-out only)
 │       │   ├── onboarding/  signed in, onboarding not finished
-│       │   └── (app)/       signed in and onboarded (home, later the dashboard)
-│       ├── features/        screen logic by feature: landing, auth, onboarding, entry, ...
-│       ├── components/      shared UI: ui/ (design system), backdrop/ (shader)
+│       │   └── (app)/       signed in and onboarded: home (feed), company/[ticker] (report)
+│       ├── features/        screen logic by feature: landing, auth, onboarding, entry, app-shell, feed, company
+│       ├── components/      shared UI: ui/ (design system), score/ (score visuals), backdrop/ (shader)
 │       ├── constants/       theme.ts (design tokens)
 │       ├── hooks/           use-layout, use-theme, use-api-health, ...
-│       ├── lib/             api client, auth backends, profile model, storage
+│       ├── lib/             api client, auth backends, profile model, storage, sample/ (fictional data)
 │       └── providers/       React context providers (auth)
 ├── backend/                 FastAPI service
 │   ├── app/                 main.py, config.py, api/ (routers under /api/v1)
@@ -258,6 +258,12 @@ for f in scripts/dev/*.mjs; do node --check "$f"; done   # when touching the too
 - The child of `<Link asChild>` must get a single style object (`StyleSheet.flatten`), not an array. The
   production export only warns, but the dev server answers HTTP 500, so always open pages on `npx expo start`.
 - Windows short (8.3) paths made a clone look "unlinked" to the toolkit; always compare real paths.
+- On React Native Web, `flex: 0` becomes a zero flex-basis and squeezes or pushes views off screen. For a fixed
+  side panel use a `width` with `flexShrink: 0`.
+- Reanimated `entering` animations on web can leave content stuck at opacity 0 after hydration. Do not use them
+  for content that must be visible (hero text, page bodies); keep them native-only.
+- Until the API serves real data, screens read `src/lib/sample/` (fictional companies only, labelled as sample
+  data). Keep its types in the shape of `docs/API_SPECIFICATION.md` so the swap to the API is a data change only.
 
 ---
 

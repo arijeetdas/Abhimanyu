@@ -50,6 +50,11 @@
 
 ## 3. Model Selection
 
+> **Out of date (2026-11-29).** `gemini-2.5-flash` is deprecated and is rerouted by Google from 1 December 2026,
+> and the Claude 3.5 / Llama-3 options below have been replaced. `all-MiniLM-L6-v2` also reads only 256 word
+> pieces, which is shorter than our chunks. The proposed current line-up is in
+> [AI_MODEL_PLAN.md](AI_MODEL_PLAN.md); this table is updated once the team approves it.
+
 | Role | Primary (free tier) | Fallback | Notes |
 |---|---|---|---|
 | Document extraction and tone analysis | Gemini 2.5 Flash | Groq Llama-3 | Long context helps for report sections; JSON output mode |

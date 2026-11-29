@@ -4,18 +4,16 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ShaderBackdrop } from '@/components/backdrop/shader-backdrop';
-import { EvidenceTag, Notice, Wordmark } from '@/components/ui/misc';
+import { EvidenceTag, Wordmark } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { useLayout } from '@/hooks/use-layout';
 import { useTheme } from '@/hooks/use-theme';
-import { useAuth } from '@/providers/auth-provider';
 
 /** Shared frame for log in, register and password reset. */
 export function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer?: ReactNode }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const { isDesktop } = useLayout();
-  const { mode } = useAuth();
 
   const form = (
     <ScrollView
@@ -41,13 +39,6 @@ export function AuthShell({ title, subtitle, children, footer }: { title: string
             </Text>
           </View>
           {children}
-          {mode === 'demo' && (
-            <Notice>
-              <Text variant="caption" tone="textSecondary">
-                Demo mode: accounts are saved only on this device until Firebase is connected (see docs/SETUP_AND_WORKFLOW.md).
-              </Text>
-            </Notice>
-          )}
         </View>
       </View>
       {footer ? <View style={styles.footer}>{footer}</View> : null}

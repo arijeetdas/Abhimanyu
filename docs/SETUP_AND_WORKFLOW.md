@@ -168,9 +168,10 @@ dev doctor --deep   # also checks that GitHub lets you push
    The API opens in a second window and the website opens in your browser on the **landing page**.
 2. Click **Register**, create an account, and walk through the short onboarding. Without Firebase keys the
    app runs in **demo mode**: accounts are stored only in that browser (see [section 15](#15-firebase-sign-in-and-profiles)).
-3. The placeholder **home** screen says **Successful**. Its **Backend API** row should say **Online**: that
-   proves the app and the API work together on your PC. (Frontend-only? Choose **Website in the browser**;
-   the row shows Offline, which is fine.)
+3. You land on **Your feed** (sample data on fictional companies). Open any card to see its company report.
+   The API status dot in the sidebar (website) or in **Account** (phone: the person icon) should say
+   **Online**: that proves the app and the API work together on your PC. (Frontend-only? Choose **Website in
+   the browser**; it shows Offline, which is fine.)
 4. Optional: choose **App on my phone (Expo Go)** next time and scan the QR code with Expo Go (Android) or the
    Camera app (iPhone). Phone and PC must be on the same Wi-Fi. The app has no landing page: it opens on
    **Log in**.

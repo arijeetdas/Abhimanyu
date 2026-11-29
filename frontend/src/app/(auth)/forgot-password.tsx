@@ -53,7 +53,7 @@ export default function ForgotPasswordScreen() {
         <Notice tone="success">
           <Text variant="small">
             {mode === 'demo'
-              ? 'Demo mode cannot send email. Once Firebase is connected, a reset link goes to this address.'
+              ? 'Password reset emails start once sign-in is connected to the server. Ask the team if you are locked out.'
               : `If an account exists for ${email.trim()}, a reset link is on its way. Check your inbox and spam folder.`}
           </Text>
         </Notice>
