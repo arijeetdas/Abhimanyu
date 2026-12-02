@@ -1,5 +1,5 @@
 import { Link, useGlobalSearchParams, usePathname, type Href } from 'expo-router';
-import { Activity, Bookmark, Flag, MessageSquareText, Newspaper } from 'lucide-react-native';
+import { Activity, Bookmark, MessageSquareText, Newspaper, Search } from 'lucide-react-native';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +11,7 @@ import { useApiHealth } from '@/hooks/use-api-health';
 import { useLayout } from '@/hooks/use-layout';
 import { useTheme } from '@/hooks/use-theme';
 import { HORIZONS, labelOf, RISK } from '@/lib/profile/options';
-import { bandOf, COMPANIES, type Company } from '@/lib/sample/companies';
+import { COMPANIES, type Company } from '@/lib/sample/companies';
 import { useAuth } from '@/providers/auth-provider';
 
 import { AccountSheet } from './account-sheet';
@@ -20,6 +20,8 @@ import { AskSheet } from './ask-sheet';
 
 const pointer = Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : null;
 const ICON = { size: 18, strokeWidth: 1.5 };
+const reportHref = (ticker: string): Href => (ticker ? `/company/${encodeURIComponent(ticker)}` : '/search');
+const onReport = (pathname: string) => pathname.startsWith('/company') || pathname.startsWith('/sample');
 
 /** Signed-in frame: sidebar on wide screens, bottom tab bar on phones, plus the shared panels. */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -27,7 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { isDesktop } = useLayout();
   const [ask, setAsk] = useState<{ open: boolean; company: Company | null }>({ open: false, company: null });
   const [accountOpen, setAccountOpen] = useState(false);
-  const [lastTicker, setLastTicker] = useState('EXTEX');
+  const [lastTicker, setLastTicker] = useState('');
 
   const value = useMemo(
     () => ({
@@ -56,8 +58,7 @@ function useNav() {
   const pathname = usePathname();
   const { filter } = useGlobalSearchParams<{ filter?: string }>();
   const { profile } = useAuth();
-  const review = COMPANIES.filter((c) => bandOf(c.score) === 'elevated' || bandOf(c.score) === 'high').length;
-  return { pathname, filter, profile, review };
+  return { pathname, filter, profile };
 }
 
 function NavItem({ href, label, icon, active, meta }: { href: Href; label: string; icon: ReactNode; active: boolean; meta?: string }) {
@@ -88,7 +89,7 @@ function NavItem({ href, label, icon, active, meta }: { href: Href; label: strin
 
 function Sidebar() {
   const t = useTheme();
-  const { pathname, filter, profile, review } = useNav();
+  const { pathname, filter, profile } = useNav();
   const { lastTicker, openAccount } = useAppShell();
   const { health } = useApiHealth();
   const onFeed = pathname === '/home';
@@ -105,9 +106,9 @@ function Sidebar() {
         </View>
         <View style={{ gap: 2 }}>
           <NavItem href="/home" label="Feed" icon={icon(Newspaper, onFeed && !filter)} active={onFeed && !filter} />
-          <NavItem href={`/company/${lastTicker}`} label="Company reports" icon={icon(Activity, pathname.startsWith('/company'))} active={pathname.startsWith('/company')} />
+          <NavItem href="/search" label="Search" icon={icon(Search, pathname === '/search')} active={pathname === '/search'} />
+          <NavItem href={reportHref(lastTicker)} label="Company reports" icon={icon(Activity, onReport(pathname))} active={onReport(pathname)} />
           <NavItem href="/home?filter=watchlist" label="Watchlist" icon={icon(Bookmark, onFeed && filter === 'watchlist')} active={onFeed && filter === 'watchlist'} meta={String(profile?.watchlist.length ?? 0)} />
-          <NavItem href="/home?filter=review" label="Needs review" icon={icon(Flag, onFeed && filter === 'review')} active={onFeed && filter === 'review'} meta={String(review)} />
         </View>
       </View>
 
@@ -165,8 +166,9 @@ function BottomNav() {
   return (
     <View style={[styles.bottomNav, { backgroundColor: t.backgroundDeep, borderColor: t.border, paddingBottom: Math.max(insets.bottom, 8) }]}>
       {item('Feed', Newspaper, pathname === '/home', { href: '/home' })}
-      {item('Reports', Activity, pathname.startsWith('/company'), { href: `/company/${lastTicker}` })}
-      {item('Ask', MessageSquareText, false, { onPress: () => openAsk(pathname.startsWith('/company') ? COMPANIES.find((c) => pathname.toLowerCase().endsWith(c.ticker.toLowerCase())) ?? null : null) })}
+      {item('Search', Search, pathname === '/search', { href: '/search' })}
+      {item('Reports', Activity, onReport(pathname), { href: reportHref(lastTicker) })}
+      {item('Ask', MessageSquareText, false, { onPress: () => openAsk(pathname.startsWith('/sample/') ? COMPANIES.find((c) => pathname.toLowerCase().endsWith(c.ticker.toLowerCase())) ?? null : null) })}
     </View>
   );
 }

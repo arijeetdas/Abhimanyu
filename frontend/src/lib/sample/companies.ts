@@ -3,7 +3,7 @@
  * backend serves real analysis. Never replace these with real companies: real reports come from the API
  * (docs/API_SPECIFICATION.md section 4 and 6). RULES.md section 1 explains why.
  */
-import type { DomainId, ExplanationStyle } from '@/lib/profile/types';
+import type { DomainId, ExplanationStyle, NumberFormat } from '@/lib/profile/types';
 
 export type Band = 'low' | 'moderate' | 'elevated' | 'high';
 export type FlagLevel = 'low' | 'moderate' | 'elevated' | 'high';
@@ -28,9 +28,33 @@ export type Entity = {
 
 export type Citation = { document: string; ref: string };
 
+/** One reported figure per period in `KeyFinancials.periods` (₹ crore); null = not available, never estimated. */
+export type LineItem = { values: (number | null)[]; source: string };
+
+/** Headline parameters on every report. Mirrors `key_financials` in docs/API_SPECIFICATION.md section 4.2. */
+export type KeyFinancials = {
+  basis: 'standalone' | 'consolidated';
+  /** Fiscal years, oldest first. */
+  periods: string[];
+  /** Profit after tax, income statement. */
+  netProfit: LineItem;
+  /** Reserves and surplus (other equity), balance sheet. */
+  reserves: LineItem;
+  /** Long-term plus short-term borrowings, balance sheet. */
+  borrowings: LineItem;
+  /** Equity share capital, used for net worth and debt to equity. */
+  shareCapital: LineItem;
+  /** Last close / trailing-twelve-month EPS. Market context only, never a score input. */
+  peRatio: { value: number | null; asOf: string; source: string };
+  /** Why a figure is missing, or sector context (lenders borrow to fund their book). */
+  note?: string;
+};
+
 export type Company = {
   ticker: string;
   exchange: 'NSE' | 'BSE';
+  /** Market-data (Yahoo Finance / yfinance) symbol: NSE symbol + .NS, BSE code or symbol + .BO. */
+  marketSymbol: string;
   name: string;
   sector: string;
   marketCap: 'Large cap' | 'Mid cap' | 'Small cap' | 'Micro cap';
@@ -39,6 +63,7 @@ export type Company = {
   /** 0-100 per domain; null = not analysed (missing data is shown as missing). */
   domains: Record<DomainId, number | null>;
   flags: Flag[];
+  financials: KeyFinancials;
   entities: Entity[];
   citations: Citation[];
   /** Red Flag Score at the end of each of the last eight quarters, oldest first. */
@@ -62,12 +87,48 @@ export const BANDS: { band: Band; from: number; to: number }[] = [
   { band: 'high', from: 75, to: 100 },
 ];
 
+/** Borrowings / (equity share capital + reserves and surplus) for one period; null when an input is missing. */
+export function debtToEquity(f: KeyFinancials, period: number): number | null {
+  const debt = f.borrowings.values[period];
+  const capital = f.shareCapital.values[period];
+  const reserves = f.reserves.values[period];
+  if (debt == null || capital == null || reserves == null || capital + reserves <= 0) return null;
+  return debt / (capital + reserves);
+}
+
+/** Change between the last two periods: "+57%", "New" from zero, or null when a figure is missing. */
+export function changeLabel(values: (number | null)[]): string | null {
+  const [prev, cur] = values.slice(-2);
+  if (prev == null || cur == null) return null;
+  if (prev === 0) return cur === 0 ? '0%' : 'New';
+  const pct = Math.round(((cur - prev) / Math.abs(prev)) * 100);
+  return `${pct > 0 ? '+' : ''}${pct}%`;
+}
+
+const group = (digits: string, format: NumberFormat) =>
+  format === 'indian' ? digits.replace(/(\d)(?=(\d\d)+\d$)/g, '$1,') : digits.replace(/(\d)(?=(\d{3})+$)/g, '$1,');
+
+/**
+ * A ₹ crore figure in the user's number format: crore (Indian grouping) or million (1 crore = 10 million).
+ * One decimal below ₹10,000 crore; whole numbers above, where a decimal adds nothing and would not fit.
+ */
+export function formatAmount(crore: number, format: NumberFormat): string {
+  const value = format === 'indian' ? crore : crore * 10;
+  const decimals = format === 'indian' && Math.abs(crore) < 10000 ? 1 : 0;
+  const [whole, fraction] = Math.abs(value).toFixed(decimals).split('.');
+  return `${value < 0 ? '-' : ''}${group(whole, format)}${fraction ? `.${fraction}` : ''}`;
+}
+
+export const amountUnit = (format: NumberFormat) => (format === 'indian' ? '₹ crore' : '₹ million');
+
 const NOT_ANALYSED_ORDER_BOOK = 'Order book: not analysed, no permitted data source yet';
+const FY = ['FY24', 'FY25'];
 
 export const COMPANIES: Company[] = [
   {
     ticker: 'NWIND',
     exchange: 'NSE',
+    marketSymbol: 'NWIND.NS',
     name: 'Northwind Infotech Ltd',
     sector: 'IT services',
     marketCap: 'Large cap',
@@ -88,6 +149,15 @@ export const COMPANIES: Company[] = [
       { document: 'Shareholding pattern', ref: 'Sep 2025 · promoter pledge' },
       { document: 'MCA-21 director records', ref: 'No disqualified DINs' },
     ],
+    financials: {
+      basis: 'consolidated',
+      periods: FY,
+      netProfit: { values: [1842.6, 2016.3], source: 'AR FY25 · p.104' },
+      reserves: { values: [9410.8, 10880.2], source: 'AR FY25 · p.100' },
+      borrowings: { values: [0, 0], source: 'AR FY25 · p.100' },
+      shareCapital: { values: [210.0, 210.0], source: 'AR FY25 · p.100' },
+      peRatio: { value: 24.6, asOf: '28 Nov 2026', source: 'Exchange data · 28 Nov 2026' },
+    },
     history: [18, 17, 16, 15, 14, 13, 12, 12],
     coverage: [NOT_ANALYSED_ORDER_BOOK],
     analysedOn: '28 Nov 2026',
@@ -95,6 +165,7 @@ export const COMPANIES: Company[] = [
   {
     ticker: 'SAFPK',
     exchange: 'NSE',
+    marketSymbol: 'SAFPK.NS',
     name: 'Saffron Peak Pharma Ltd',
     sector: 'Pharma and healthcare',
     marketCap: 'Mid cap',
@@ -113,6 +184,15 @@ export const COMPANIES: Company[] = [
       { document: 'Annual report FY25', ref: 'p.141 · inventories note' },
       { document: 'Q2 FY26 results', ref: 'p.4 · segment results' },
     ],
+    financials: {
+      basis: 'consolidated',
+      periods: FY,
+      netProfit: { values: [312.4, 286.1], source: 'AR FY25 · p.122' },
+      reserves: { values: [2640.5, 2880.9], source: 'AR FY25 · p.118' },
+      borrowings: { values: [410.2, 690.7], source: 'AR FY25 · p.118' },
+      shareCapital: { values: [54.0, 54.0], source: 'AR FY25 · p.118' },
+      peRatio: { value: 31.2, asOf: '28 Nov 2026', source: 'Exchange data · 28 Nov 2026' },
+    },
     history: [24, 22, 21, 20, 18, 17, 18, 19],
     coverage: [NOT_ANALYSED_ORDER_BOOK],
     analysedOn: '28 Nov 2026',
@@ -120,6 +200,7 @@ export const COMPANIES: Company[] = [
   {
     ticker: 'KESTRL',
     exchange: 'NSE',
+    marketSymbol: 'KESTRL.NS',
     name: 'Kestrel Power Systems Ltd',
     sector: 'Energy and power',
     marketCap: 'Mid cap',
@@ -141,6 +222,15 @@ export const COMPANIES: Company[] = [
       { document: 'Annual report FY25', ref: 'p.131 · contract assets' },
       { document: 'SAST disclosure', ref: 'Jun 2025 · pledge creation' },
     ],
+    financials: {
+      basis: 'consolidated',
+      periods: FY,
+      netProfit: { values: [228.3, 264.0], source: 'AR FY25 · p.112' },
+      reserves: { values: [1980.6, 2190.4], source: 'AR FY25 · p.108' },
+      borrowings: { values: [1150.2, 1720.8], source: 'AR FY25 · p.108' },
+      shareCapital: { values: [120.0, 120.0], source: 'AR FY25 · p.108' },
+      peRatio: { value: 22.8, asOf: '27 Nov 2026', source: 'Exchange data · 27 Nov 2026' },
+    },
     history: [21, 22, 24, 27, 29, 31, 34, 36],
     coverage: [NOT_ANALYSED_ORDER_BOOK],
     analysedOn: '27 Nov 2026',
@@ -148,6 +238,7 @@ export const COMPANIES: Company[] = [
   {
     ticker: 'TMRHF',
     exchange: 'BSE',
+    marketSymbol: 'TMRHF.BO',
     name: 'Tamarind Housing Finance Ltd',
     sector: 'Banking and finance',
     marketCap: 'Small cap',
@@ -171,6 +262,16 @@ export const COMPANIES: Company[] = [
       { document: 'Q2 FY26 earnings call', ref: 'p.6 · management commentary' },
       { document: 'Q2 FY26 results', ref: 'p.11 · stage-wise assets' },
     ],
+    financials: {
+      basis: 'standalone',
+      periods: FY,
+      netProfit: { values: [118.2, 141.5], source: 'AR FY25 · p.84' },
+      reserves: { values: [1240.7, 1360.3], source: 'AR FY25 · p.80' },
+      borrowings: { values: [7820.4, 9460.9], source: 'AR FY25 · p.80' },
+      shareCapital: { values: [96.0, 96.0], source: 'AR FY25 · p.80' },
+      peRatio: { value: 9.4, asOf: '27 Nov 2026', source: 'Exchange data · 27 Nov 2026' },
+      note: 'Housing finance company: borrowings fund the loan book, so leverage is higher than for non-financial companies',
+    },
     history: [33, 35, 36, 39, 41, 44, 45, 47],
     coverage: [NOT_ANALYSED_ORDER_BOOK],
     analysedOn: '27 Nov 2026',
@@ -178,6 +279,7 @@ export const COMPANIES: Company[] = [
   {
     ticker: 'ORBGR',
     exchange: 'NSE',
+    marketSymbol: 'ORBGR.NS',
     name: 'Orbit Gear Components Ltd',
     sector: 'Auto and ancillaries',
     marketCap: 'Small cap',
@@ -202,6 +304,15 @@ export const COMPANIES: Company[] = [
       { document: 'Auditor report FY25', ref: 'p.171 · emphasis of matter' },
       { document: 'MCA-21 company master data', ref: 'Registered address records' },
     ],
+    financials: {
+      basis: 'consolidated',
+      periods: FY,
+      netProfit: { values: [64.1, 71.2], source: 'AR FY25 · p.102' },
+      reserves: { values: [520.3, 574.6], source: 'AR FY25 · p.98' },
+      borrowings: { values: [210.5, 336.2], source: 'AR FY25 · p.98' },
+      shareCapital: { values: [38.0, 38.0], source: 'AR FY25 · p.98' },
+      peRatio: { value: 27.5, asOf: '26 Nov 2026', source: 'Exchange data · 26 Nov 2026' },
+    },
     history: [38, 41, 43, 46, 50, 52, 55, 57],
     coverage: [NOT_ANALYSED_ORDER_BOOK],
     analysedOn: '26 Nov 2026',
@@ -209,6 +320,7 @@ export const COMPANIES: Company[] = [
   {
     ticker: 'EXTEX',
     exchange: 'NSE',
+    marketSymbol: 'EXTEX.NS',
     name: 'Example Textiles Ltd',
     sector: 'Textiles',
     marketCap: 'Small cap',
@@ -234,6 +346,15 @@ export const COMPANIES: Company[] = [
       { document: 'Shareholding pattern', ref: 'Sep 2025 · encumbered shares' },
       { document: 'MCA-21 director records', ref: 'DIN cross-directorships' },
     ],
+    financials: {
+      basis: 'consolidated',
+      periods: FY,
+      netProfit: { values: [47.9, 52.3], source: 'AR FY25 · p.96' },
+      reserves: { values: [410.2, 452.0], source: 'AR FY25 · p.92' },
+      borrowings: { values: [380.4, 598.1], source: 'AR FY25 · p.92' },
+      shareCapital: { values: [42.0, 42.0], source: 'AR FY25 · p.92' },
+      peRatio: { value: 34.1, asOf: '28 Nov 2026', source: 'Exchange data · 28 Nov 2026' },
+    },
     history: [44, 47, 50, 54, 58, 62, 65, 68],
     coverage: [NOT_ANALYSED_ORDER_BOOK],
     analysedOn: '28 Nov 2026',
@@ -241,6 +362,7 @@ export const COMPANIES: Company[] = [
   {
     ticker: 'VIREO',
     exchange: 'BSE',
+    marketSymbol: 'VIREO.BO',
     name: 'Vireo Agrochem Ltd',
     sector: 'Chemicals',
     marketCap: 'Micro cap',
@@ -267,6 +389,16 @@ export const COMPANIES: Company[] = [
       { document: 'Shareholding pattern', ref: 'Sep 2025 · encumbered shares' },
       { document: 'Exchange trading data', ref: 'Oct 2025 · volume profile' },
     ],
+    financials: {
+      basis: 'standalone',
+      periods: FY,
+      netProfit: { values: [21.3, 26.8], source: 'Q4 FY25 results · unaudited' },
+      reserves: { values: [162.4, null], source: 'AR FY24 · p.71' },
+      borrowings: { values: [88.6, null], source: 'AR FY24 · p.71' },
+      shareCapital: { values: [31.0, 31.0], source: 'SHP · Sep 2025' },
+      peRatio: { value: 58.6, asOf: '28 Nov 2026', source: 'Exchange data · 28 Nov 2026' },
+      note: 'FY25 balance sheet not available: no audited annual report has been filed since the auditor resigned. FY25 net profit is unaudited',
+    },
     history: [52, 55, 58, 61, 66, 72, 77, 81],
     coverage: ['Order book: analysed on sample exchange data'],
     analysedOn: '28 Nov 2026',

@@ -6,7 +6,7 @@
 import { labelOf, DOMAINS, HORIZONS } from '@/lib/profile/options';
 import type { UserProfile } from '@/lib/profile/types';
 
-import { BAND_LABEL, bandOf, COMPANIES, type Company } from './companies';
+import { amountUnit, BAND_LABEL, bandOf, changeLabel, COMPANIES, debtToEquity, formatAmount, type Company, type LineItem } from './companies';
 
 export type Reply = { text: string; sources: string[] };
 
@@ -21,7 +21,7 @@ export function greeting(company: Company | null, profile: UserProfile | null): 
   }
   const n = profile?.watchlist.length ?? 0;
   return {
-    text: `Ask about any company in your feed: why it was flagged, possible links between companies, or what the evidence says.${n ? ` You are watching ${n} ${n === 1 ? 'company' : 'companies'}.` : ''}`,
+    text: `This preview answers from the fictional sample reports until the AI agents are connected. Ask why a sample company was flagged, about possible links, or what the evidence says.${n ? ` You are watching ${n} ${n === 1 ? 'company' : 'companies'}.` : ''}`,
     sources: [],
   };
 }
@@ -46,6 +46,23 @@ export function answer(question: string, company: Company | null, profile: UserP
     return {
       text: `The highest scores in your sample feed are ${top.map((c) => `${c.name} (${c.score}, ${BAND_LABEL[bandOf(c.score)]})`).join(' and ')}. Open a company or name it to see why.`,
       sources: top.map((c) => c.flags[0].source),
+    };
+  }
+
+  if (/p\/e|\bpe\b|ratio|profit|earning|income|borrow|debt|reserve|financ|leverage|valuation/.test(q)) {
+    const f = target.financials;
+    const last = f.periods.length - 1;
+    const format = profile?.locale.numberFormat ?? 'indian';
+    const figure = (label: string, item: LineItem) => {
+      const v = item.values[last];
+      const change = changeLabel(item.values);
+      return v == null ? `${label} not available` : `${label} ${formatAmount(v, format)}${change ? ` (${change} vs ${f.periods[last - 1]})` : ''}`;
+    };
+    const de = debtToEquity(f, last);
+    const pe = f.peRatio.value == null ? 'The P/E ratio is not available' : `The P/E ratio is ${f.peRatio.value.toFixed(1)} as of ${f.peRatio.asOf}`;
+    return {
+      text: `${target.name}, ${f.periods[last]} (${f.basis}, ${amountUnit(format)}): ${figure('net profit', f.netProfit)}, ${figure('reserves and surplus', f.reserves)}, ${figure('borrowings', f.borrowings)}, debt to equity ${de == null ? 'not available' : de.toFixed(2)}. ${pe}; it is market context, not part of the Red Flag Score and not a view on value.${f.note ? ` ${f.note}.` : ''}`,
+      sources: [f.netProfit.source, f.borrowings.source, f.peRatio.source].filter((s, i, all) => all.indexOf(s) === i),
     };
   }
 
@@ -74,4 +91,4 @@ export function answer(question: string, company: Company | null, profile: UserP
   return { text: target.summary[style], sources: [target.citations[0].ref] };
 }
 
-export const QUICK_PROMPTS = ['Why was it flagged?', 'Any possible links?', 'What data is missing?', 'Is it right for my horizon?'];
+export const QUICK_PROMPTS = ['Why was it flagged?', 'How much does it borrow?', 'Any possible links?', 'What data is missing?', 'Is it right for my horizon?'];

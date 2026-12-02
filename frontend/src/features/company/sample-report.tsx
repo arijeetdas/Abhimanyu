@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Check, ChevronDown, X } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { LoadingScreen } from '@/components/loading-screen';
@@ -18,11 +18,16 @@ import { useAuth } from '@/providers/auth-provider';
 
 import { useAppShell } from '../app-shell/app-context';
 import { PageHeader } from '../app-shell/page-header';
+import { FinancialsPanel, SectionTitle } from './report-parts';
 
 const pointer = Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : null;
 
-/** One dashboard for every company: only the data changes. */
-export function CompanyScreen({ ticker }: { ticker: string | undefined }) {
+/**
+ * SAMPLE forensic report: fictional companies only (src/lib/sample), shown under /sample/[ticker] to
+ * demonstrate the Red Flag Score until the AI agents analyse real companies. Real companies use
+ * market-report.tsx under /company/[ticker].
+ */
+export function SampleReportScreen({ ticker }: { ticker: string | undefined }) {
   const { profile } = useAuth();
   const company = getCompany(ticker);
   if (!profile) return <LoadingScreen />;
@@ -33,10 +38,8 @@ export function CompanyScreen({ ticker }: { ticker: string | undefined }) {
 function Dashboard({ company: c, profile }: { company: Company; profile: UserProfile }) {
   const t = useTheme();
   const { isDesktop, isTablet } = useLayout();
-  const { setLastTicker, openAsk } = useAppShell();
+  const { openAsk } = useAppShell();
   const [picker, setPicker] = useState(false);
-
-  useEffect(() => setLastTicker(c.ticker), [c.ticker, setLastTicker]);
 
   const style = profile.explanationStyle;
   const delta = c.history[c.history.length - 1] - c.history[c.history.length - 2];
@@ -59,7 +62,7 @@ function Dashboard({ company: c, profile }: { company: Company; profile: UserPro
 
   return (
     <View style={{ flex: 1 }}>
-      <PageHeader title="Company report" subtitle="Sample report · fictional company" askAbout={c} onBack={() => router.navigate('/home')} right={isDesktop ? switcher : undefined} />
+      <PageHeader title="Sample report" subtitle="Fictional company · shows what forensic analysis will add" askAbout={c} onBack={() => router.navigate('/home')} right={isDesktop ? switcher : undefined} />
       <ScrollView contentContainerStyle={[{ padding: pad, paddingBottom: pad + 24 }]}>
         <View style={styles.column}>
           {!isDesktop && <View style={{ alignSelf: 'flex-start' }}>{switcher}</View>}
@@ -101,6 +104,8 @@ function Dashboard({ company: c, profile }: { company: Company; profile: UserPro
               ))}
             </View>
           </View>
+
+          <FinancialsPanel financials={c.financials} symbols={[c.marketSymbol]} format={profile.locale.numberFormat} wide={isDesktop} />
 
           {/* Evidence: flags + links | history + sources */}
           <View style={[styles.twoCol, isDesktop && { flexDirection: 'row', alignItems: 'flex-start' }]}>
@@ -185,24 +190,6 @@ function Dashboard({ company: c, profile }: { company: Company; profile: UserPro
   );
 }
 
-function SectionTitle({ title, note, right }: { title: string; note?: string; right?: ReactNode }) {
-  return (
-    <View style={styles.sectionTitle}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="body" weight="medium">
-          {title}
-        </Text>
-        {note ? (
-          <Text variant="caption" tone="textMuted">
-            {note}
-          </Text>
-        ) : null}
-      </View>
-      {right}
-    </View>
-  );
-}
-
 function DomainTile({ title, score, lead, focus, basis }: { title: string; score: number | null; lead: boolean; focus: boolean; basis: ViewStyle['flexBasis'] }) {
   const t = useTheme();
   const color = useBandColor();
@@ -279,7 +266,7 @@ function CompanyPicker({ visible, current, onClose }: { visible: boolean; curren
                   key={c.ticker}
                   onPress={() => {
                     onClose();
-                    if (!on) router.replace(`/company/${c.ticker}`);
+                    if (!on) router.replace(`/sample/${c.ticker}`);
                   }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
@@ -312,7 +299,7 @@ function NotFound({ ticker }: { ticker?: string }) {
     <View style={{ flex: 1 }}>
       <PageHeader title="Company report" onBack={() => router.navigate('/home')} />
       <View style={styles.notFound}>
-        <Text variant="heading">{`No report for ${ticker ?? 'this company'} yet`}</Text>
+        <Text variant="heading">{`No sample report for ${ticker ?? 'this company'}`}</Text>
         <Text variant="small" tone="textSecondary" align="center">
           Reports appear once live analysis covers a company. Missing data is shown as missing, never guessed.
         </Text>

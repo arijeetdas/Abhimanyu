@@ -80,6 +80,9 @@ Listed (and optionally unlisted/group) companies.
 
 Indexes: `(nse_symbol)`, `(bse_code)`, `(group_id)`, GIN on `former_names`, trigram index on `name`.
 
+Market-data symbols are derived, not stored: `nse_symbol` + `.NS` and `bse_code` + `.BO` (the Yahoo Finance /
+yfinance convention), returned as `market_symbols` by the API.
+
 ### 3.2 `business_groups`
 | Column | Type | Notes |
 |---|---|---|
@@ -261,7 +264,7 @@ Unique: `(company_id, statement_type, basis, period_type, period_end, is_restate
 |---|---|---|
 | id | UUID PK | |
 | statement_id | UUID FK | |
-| line_code | VARCHAR(60) | Normalized, e.g. `revenue_from_operations`, `trade_receivables`, `cash_and_bank`, `cfo` |
+| line_code | VARCHAR(60) | Normalized, e.g. `revenue_from_operations`, `net_profit`, `trade_receivables`, `reserves_and_surplus`, `borrowings`, `equity_share_capital`, `cash_and_bank`, `cfo` |
 | reported_label | TEXT | Label exactly as in the filing |
 | value | NUMERIC(24,2) | |
 | page_ref | VARCHAR(30) NULL | |
@@ -279,7 +282,12 @@ Derived metrics computed per period (used by fraud rules).
 | value | NUMERIC(18,6) | |
 | peer_percentile | NUMERIC(5,2) NULL | Rank within sector |
 
-`ratio_code` examples: `beneish_m_score`, `altman_z_score`, `piotroski_f_score`, `cfo_to_pat`, `receivable_days`, `receivable_growth_vs_revenue_growth`, `cash_vs_debt_gap`, `interest_coverage`, `promoter_pledge_pct`, `rpt_to_revenue_pct`, `other_income_to_pbt`, `capex_to_cfo`.
+`ratio_code` examples: `beneish_m_score`, `altman_z_score`, `piotroski_f_score`, `cfo_to_pat`, `receivable_days`, `receivable_growth_vs_revenue_growth`, `cash_vs_debt_gap`, `interest_coverage`, `promoter_pledge_pct`, `rpt_to_revenue_pct`, `other_income_to_pbt`, `capex_to_cfo`, `debt_to_equity`, `borrowings_growth_vs_profit_growth`, `pe_ratio_ttm`.
+
+The key financials on every company report (`key_financials` in `API_SPECIFICATION.md` section 4.2) read the
+line codes `net_profit`, `reserves_and_surplus`, `borrowings` and `equity_share_capital`, and the ratios
+`debt_to_equity` (borrowings / (equity share capital + reserves and surplus)) and `pe_ratio_ttm` (last close /
+trailing-twelve-month EPS, market context only).
 
 ---
 
@@ -334,6 +342,8 @@ Event-level pledge creation, invocation, and release.
 | record_date | DATE NULL | |
 | details_json | JSONB | |
 | source_filing_id | UUID FK NULL | |
+| ex_date | DATE NULL | Implemented for `bonus` and `split`: prices before it are adjusted |
+| price_factor | NUMERIC(12,6) NULL | Multiplier for earlier prices: bonus a:b -> b / (a + b); face value X -> Y gives Y / X |
 
 ### 7.5 `auditor_appointments`
 | Column | Type | Notes |
@@ -359,7 +369,10 @@ Partitioned by month on `trade_date`.
 |---|---|---|
 | company_id | UUID FK | |
 | trade_date | DATE | PK with company_id |
-| open / high / low / close | NUMERIC(14,2) | Adjusted for corporate actions |
+| exchange | VARCHAR(3) | `NSE`, or `BSE` for BSE-only companies (one series per company) |
+| open / high / low / close | NUMERIC(14,2) | As traded (unadjusted); the API adjusts on read from `corporate_actions` |
+| prev_close | NUMERIC(14,2) NULL | Previous close as published (not restated on ex-dates) |
+| traded_value | NUMERIC(20,2) NULL | INR |
 | volume | BIGINT | |
 | delivery_pct | NUMERIC(5,2) NULL | Low delivery with high volume is suspicious |
 | trades_count | INT NULL | |
@@ -586,6 +599,16 @@ LIMIT 10;
 - **Backups:** daily full backup, point-in-time recovery for 7 days.
 
 ---
+
+### 13.1 Local development store (implemented)
+
+Until the Postgres store is wired, the market data lives in `data/market.sqlite3` (git-ignored), written by
+`backend/app/ingestion/` and read through `backend/app/market/repository.py`. Its tables are a subset of this
+schema with the same names and columns: `companies` (integer id), `price_daily`, `corporate_actions`, `filings`,
+`financial_statements`, `financial_line_items` (plus a `unit` column, because EPS is per share), and two
+bookkeeping tables, `ingest_state` (per company: results `loaded` / `queued` / `not_available` / `failed`) and
+`ingest_runs` (last job runs, shown by `GET /data/status`). `backend/app/market/postgres_store.py` lists what the
+Postgres port needs. Raw downloaded filings are cached gzip-compressed in `data/raw/`.
 
 ## 14. Migration and Versioning
 

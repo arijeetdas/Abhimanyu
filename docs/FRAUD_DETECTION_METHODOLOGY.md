@@ -309,6 +309,56 @@ unusual observations to analyst review.
 Do not train a supervised fraud classifier until the team has a reliable
 labelled dataset and a documented label definition.
 
+### 3.4 Key financial parameters
+
+Every company report shows the same headline parameters, so reviewers
+can check the forensic findings against the underlying numbers. They are
+collected for each company, for at least the last two fiscal years, on
+one basis (consolidated where available, otherwise standalone):
+
+  ------------------------------------------------------------------------
+  Parameter               Source                  Use
+  ----------------------- ----------------------- ------------------------
+  Market symbol           NSE symbol + `.NS`,     Identifies the listing;
+  (`.NS` / `.BO`)         BSE code + `.BO`        prices come from the
+                                                  exchanges' bhavcopy
+
+  Net profit              Income statement        Input to CFO-to-PAT,
+                          (profit after tax)      earnings anomalies (3.3)
+
+  Reserves and surplus    Balance sheet (other    Net worth; checks that
+                          equity)                 reported profit is
+                                                  retained
+
+  Borrowings              Balance sheet (long-    Cash versus borrowings,
+                          and short-term)         leverage (LVGI, 3.1)
+
+  Equity share capital    Balance sheet           Net worth
+
+  Debt to equity          Borrowings / (share     Leverage context
+                          capital + reserves)
+
+  P/E ratio (TTM)         Last close / trailing   Market context only
+                          12-month EPS
+  ------------------------------------------------------------------------
+
+Rules:
+
+-   These are inputs and context. They do not add a new scoring formula;
+    the Red Flag Score remains as described in section 8.3.
+-   The P/E ratio is never an input to the Red Flag Score and is never
+    described as cheap or expensive. Abhimanyu does not give valuation or
+    buy/sell views.
+-   Candidate checks the team may evaluate: borrowings growing much
+    faster than net profit, and reserves growing less than retained
+    profit would explain. Each needs a documented threshold and a bump
+    of `methodology_version` before it produces a flag.
+-   Lending businesses (banks, NBFCs, housing finance) borrow to fund
+    their loan book. Show a sector note with their leverage instead of
+    comparing it with non-financial companies.
+-   A figure that is not available (for example a balance sheet not yet
+    filed) is shown as not available, never estimated.
+
 ------------------------------------------------------------------------
 
 ## 4. Detection Category B --- Market Microstructure
@@ -789,8 +839,11 @@ The proposal identifies the following sources and intended uses:
 -   Do not treat a failed retrieval as an absence of an event.
 -   Record retrieval time and source identifiers.
 -   Distinguish prototype data from production-grade licensed data.
--   Validate yfinance coverage before relying on it for Indian-market
-    calculations.
+-   yfinance is not used. Prices come from NSE/BSE bhavcopy files,
+    bonus/split adjustments from NSE corporate actions, and results from
+    XBRL filings on NSE (see `ENGINEERING_PLAN.md` section 6.3).
+-   A bhavcopy's previous close is not restated on an ex-date; adjust
+    prices only from recorded corporate actions.
 -   Do not assume L2/L3 order-book data is freely or consistently
     available.
 

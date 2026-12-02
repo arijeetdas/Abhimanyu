@@ -52,7 +52,7 @@
  └────────┬────────┘        └───────────────────┘        └────────────────────┘
           │
  ┌────────▼────────────────────────────────────────────────────────────┐
- │ External sources: BSE/NSE feeds, MCA-21, Screener.in, yfinance,     │
+ │ External sources: BSE/NSE feeds, MCA-21, bhavcopy, XBRL filings,    │
  │ NSE order book endpoints                                            │
  └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -186,7 +186,8 @@ Sources ──► Scrapers/Feed readers ──► Raw store ──► Parsers �
 |---|---|---|---|
 | BSE/NSE corporate announcements | XML/XBRL feeds, RSS, Python scrapers | Auditor resignations, board outcomes, SAST disclosures | Near real-time polling |
 | Annual report PDFs | Download, Tesseract OCR if scanned, Gemini Flash parsing | "Notes to Accounts", auditor qualifications | On new filing |
-| Financial fundamentals | Screener.in scraper + yfinance (open source); CMIE Prowess / Refinitiv (production) | Multi-year balance sheets, P&L, cash flow | Quarterly |
+| Financial fundamentals | XBRL results filed on NSE (implemented, `backend/app/ingestion/`); CMIE Prowess / Refinitiv (production option). No yfinance or Screener.in scraping | Quarterly P&L, half-yearly balance sheet items, EPS, share capital | On each results filing |
+| End-of-day prices | NSE and BSE daily bhavcopy files, NSE corporate actions for bonus/split adjustment (implemented) | OHLC, volume, traded value | Daily after market close |
 | MCA-21 director network | Playwright automated browser | DIN, directorships, linked companies | Weekly refresh plus on-demand |
 | NSE order book | Public REST endpoints with session cookie, rotating headers | L2/L3 ticks, volume | Market hours, near real-time |
 

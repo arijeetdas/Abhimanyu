@@ -128,9 +128,11 @@ Exit criteria: everyone can run app + API locally, the first `feat` commits from
 | `/` | Landing page (shader hero, sample Red Flag report, how it works, domains, agents, safety rules) | No landing page: redirects to log in, onboarding or home | `src/app/index.tsx` -> `src/features/entry/entry(.web).tsx` |
 | `/login`, `/register`, `/forgot-password` | yes | yes | `src/app/(auth)/` |
 | `/onboarding` | yes | yes | `src/features/onboarding/` |
-| `/home` | Feed: companies ranked for the user's profile (watchlist, then followed sectors), filters All / Watchlist / Needs review (`?filter=`) | same | `src/app/(app)/home.tsx` -> `src/features/feed/` |
-| `/company/[ticker]` | Company report: one shared dashboard, only the data changes (score and band, domain scores, flags with evidence, possible links, 8-quarter history, sources, coverage) | same | `src/app/(app)/company/[ticker].tsx` -> `src/features/company/` |
-| `/company` | redirects to the last report opened | same | `src/app/(app)/company/index.tsx` |
+| `/home` | Feed of real companies (`POST /feed`): watchlist first, then the most traded in followed sectors and cap sizes, peers of watched companies and the most traded overall; each card shows why it is there, last close and day change, a one-year sparkline and recent events (large move, 52-week high/low, results filed). Filters All / Watchlist (`?filter=`) | same | `src/app/(app)/home.tsx` -> `src/features/feed/` |
+| `/search` | Search every NSE/BSE company by name, symbol, BSE code or ISIN; browse by sector and cap size (`?q=`, `?sector=`, `?cap=`) | same | `src/app/(app)/search.tsx` -> `src/features/search/` |
+| `/company/[ticker]` | Real company report: last close and day change, market symbols (`.NS`/`.BO`), market cap, 52-week range, add/remove watchlist (saved in the local profile), price chart (1M/6M/1Y/5Y, adjusted for bonuses and splits), key financials from filings (P/E, net profit, reserves, borrowings, debt to equity), quarterly results with links to the filings, coverage. Red Flag Score shows "Not analysed yet" | same | `src/app/(app)/company/[ticker].tsx` -> `src/features/company/market-report.tsx` |
+| `/sample/[ticker]` | Sample forensic report for the seven fictional companies: score and band, domain scores, key financials, flags with evidence, possible links, 8-quarter history, sources, coverage | same | `src/app/(app)/sample/[ticker].tsx` -> `src/features/company/sample-report.tsx` |
+| `/company` | redirects to the last report opened, or to search | same | `src/app/(app)/company/index.tsx` |
 
 - **Landing is web only by construction.** `index.tsx` re-exports `features/entry/entry`; Metro resolves
   `entry.web.tsx` for the website and `entry.tsx` for the app, so the landing page code is never in the app bundle
@@ -150,28 +152,46 @@ Exit criteria: everyone can run app + API locally, the first `feat` commits from
 - **Design system.** `src/constants/theme.ts` (ink neutrals, one teal accent, IBM Plex Sans + Mono, 4px grid,
   one easing curve) and `src/components/ui/` (Text, Button, TextField, ChoiceCard, Chip, CheckRow, Segmented,
   EvidenceTag, Notice). The signature detail is the mono evidence tag (`AR FY25 · p.142`) next to every claim.
-- **App shell.** `src/features/app-shell/`: a sidebar on desktop (Feed, Company reports, Watchlist, Needs review,
-  profile card with API status) and a bottom bar on phones (Feed, Reports, Ask). It also owns the **Ask
+- **App shell.** `src/features/app-shell/`: a sidebar on desktop (Feed, Search, Company reports, Watchlist,
+  profile card with API status) and a bottom bar on phones (Feed, Search, Reports, Ask). It also owns the **Ask
   Abhimanyu** panel (right drawer on desktop, full screen on phones) and the **Account** panel (profile, API
   status, change onboarding answers, sign out).
+- **Real market data.** `src/lib/market/` (types mirroring API_SPECIFICATION.md, TanStack Query hooks,
+  formatters) over the API; the query client lives in `src/app/(app)/_layout.tsx`. When the API is offline or the
+  store is empty, screens say so (`features/market/data-unavailable.tsx`) and never fall back to sample numbers.
 - **Sample data, clearly labelled.** `src/lib/sample/companies.ts` holds seven fictional companies (`EXTEX`,
-  `VIREO`, ...) in the shape the API will return; `src/lib/sample/assistant.ts` builds Ask answers from it (evidence
-  with every answer, no buy/sell advice, missing data stated as missing). Score visuals shared by the landing
-  preview, feed and report are in `src/components/score/score-parts.tsx`.
+  `VIREO`, ...) shown only under `/sample/` to demonstrate the forensic report; `src/lib/sample/assistant.ts` builds
+  Ask answers from it (evidence with every answer, no buy/sell advice, missing data stated as missing). Score
+  visuals shared by the landing preview and sample reports are in `src/components/score/score-parts.tsx`.
 
 ### 6.2 Next steps
 
-1. **Data layer**: replace `src/lib/sample/` with `@tanstack/react-query` and a typed client in `src/lib/api.ts`;
-   types mirror `API_SPECIFICATION.md` (later generated from FastAPI's OpenAPI schema with `openapi-typescript`).
-   The `Company` type in `companies.ts` is the contract the screens already use. The backend verifies Firebase ID
-   tokens instead of issuing passwords itself. The Ask panel then calls the agents instead of `assistant.ts`.
-2. **Navigation**: add Search and Alerts to the sidebar and bottom bar.
+1. **Wire the placeholders**: Postgres store (`backend/app/market/postgres_store.py`), Firebase ID-token checks
+   (`backend/app/api/deps.py` + `setAuthTokenProvider` in `src/lib/api.ts`), server-side watchlists (then
+   `POST /feed` reads them). Generate the TypeScript types from FastAPI's OpenAPI schema (`openapi-typescript`).
+   The Ask panel then calls the agents instead of `assistant.ts`.
+2. **Navigation**: add Alerts to the sidebar and bottom bar.
 3. **Graph + PDF**: `RelationshipGraph` and `EvidencePdf` as DOM components, like the shader backdrop.
 4. **Offline + push**: persist the query cache; `expo-notifications` for alerts (needs `google-services.json`).
 5. **Settings**: edit every onboarding answer, withdraw consents, export and delete data (DPDP Act).
 6. **Legal pages**: Terms of Service and Privacy Policy, linked from register and consent, before any public launch.
 7. **Shipping**: website as a static export (EAS Hosting, Netlify or Vercel); Android APK via
    `npx eas-cli build -p android --profile preview` for demos.
+
+### 6.3 Decision: real market data from official exchange files (December 2026)
+
+**What:** real listed companies with end-of-day data, not live prices. Sources: NSE equity list and index lists
+(sector, cap size), NSE and BSE daily bhavcopies (prices), NSE corporate actions (bonuses and splits, for adjusted
+charts), XBRL results filed on NSE (net profit, reserves, borrowings, share capital, EPS).
+**Why:** free, official, reliable, and redistributable as end-of-day data. yfinance was dropped (undocumented
+rate limits, not licensed for redistribution); live/intraday prices need a paid exchange data licence.
+**How:** ingestion jobs (`backend/app/ingestion/`, run as `python -m app.ingestion`) write to a store behind one
+interface (`backend/app/market/repository.py`). Locally that is SQLite in `data/` (git-ignored); the Postgres
+implementation is a placeholder for the database owner. Requests never call NSE/BSE; a company opened without
+results is queued for the worker. No Red Flag Score is shown for real companies until the forensic pipeline
+produces one.
+**Limits:** results only for NSE-listed companies (XBRL since the March 2025 quarter); BSE-only companies get
+prices without bonus/split adjustment; sector and cap size only for the ~750 companies in NSE index lists.
 
 ## 7. Risks and mitigations
 
@@ -183,3 +203,4 @@ Exit criteria: everyone can run app + API locally, the first `feat` commits from
 | Merge conflicts in shared files | sync every session, small commits, guided resolver, branch for big features |
 | Leaked API keys | hook + finish scanning, `.env` ignored, revoke immediately if it happens |
 | Free-tier limits (Supabase, AuraDB, Gemini) | keep providers configurable via `.env`; local Docker fallbacks |
+| NSE/BSE change a file format or block automated requests | parsers isolated in `backend/app/ingestion/`, tests on fixture files, runs recorded in `/data/status`; never work around a block |

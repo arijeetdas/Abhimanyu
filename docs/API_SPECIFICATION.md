@@ -23,6 +23,9 @@
 
 ### 1.2 Authentication
 - `Authorization: Bearer <access_token>` (JWT) on all endpoints except those marked **Public**.
+- Local development: token checks are not wired yet. Every route already depends on
+  `app/api/deps.py:current_user`, which returns an anonymous user while `AUTH_REQUIRED=false`. The auth owner
+  verifies Firebase ID tokens there; no route needs to change.
 - Access token lifetime: 30 minutes. Refresh token lifetime: 30 days.
 - Roles: `investor`, `analyst`, `admin`. Required role is listed per endpoint.
 
@@ -107,11 +110,14 @@ Free-tier LLM limits (Gemini 15 req/min) are enforced internally by a queue; cli
   "name": "Example Industries Ltd",
   "cin": "L12345MH2001PLC123456",
   "exchange": ["NSE", "BSE"],
+  "market_symbols": { "nse": "EXAMPLE.NS", "bse": "EXAMPLE.BO" },
   "sector": "Textiles",
   "market_cap_bucket": "small",
   "status": "active"
 }
 ```
+`market_symbols` are the market-data (Yahoo Finance / yfinance) symbols: the NSE symbol plus `.NS`, and the BSE scrip
+code or symbol plus `.BO`. A listing the company does not have is `null`.
 
 ### 2.4 `Flag` (a single red flag)
 ```json
@@ -229,23 +235,55 @@ Response `201`. `DELETE /auth/devices/{device_id}` removes it.
 
 ## 4. Company Endpoints
 
-### 4.1 `GET /companies/search`
-Search by name, ticker, or ISIN. Role: any.
+> **Market data (implemented).** Sections 4.1 to 4.3, 4.9, 9.2, 10.6 and `GET /data/status` serve real listed
+> companies from official exchange files: the NSE equity list and index constituent lists, NSE and BSE daily
+> bhavcopies (end-of-day prices, no live or intraday data) and XBRL results filed on NSE. No yfinance. Ingestion
+> runs as a separate job (`uv run python -m app.ingestion`), never inside a request. `latest_score` and
+> `latest_report` stay `null` until the forensic pipeline analyses a company; scores are never estimated.
 
-Query: `q` (required, min 2 chars), `limit` (default 10)
-
-Response `200`:
+### 4.0 `CompanySummary` (used in lists)
 ```json
-{ "data": [ { "id": "0b6c...", "ticker": "EXAMPLE", "name": "Example Industries Ltd", "latest_score": 68, "risk_band": "elevated" } ] }
+{
+  "id": "1024",
+  "ticker": "EXAMPLE",
+  "name": "Example Industries Ltd",
+  "isin": "INE000A01010",
+  "exchanges": ["NSE", "BSE"],
+  "market_symbols": { "nse": "EXAMPLE.NS", "bse": "500000.BO" },
+  "sector": "Textiles",
+  "industry": "Textiles",
+  "market_cap_bucket": "small",
+  "last_close": 412.5,
+  "change_1d_pct": -1.84,
+  "price_date": "2026-12-01",
+  "latest_score": null
+}
 ```
+`ticker` is the NSE symbol, or the BSE scrip code for BSE-only companies. `sector` is one of the onboarding
+sectors when the NSE industry maps to one, otherwise the NSE industry itself; `null` when the company is in no
+NSE index list. `market_cap_bucket` comes from index membership (Nifty 100 `large`, Midcap 150 `mid`,
+Smallcap 250 `small`, Microcap 250 `micro`), otherwise `null`. Price fields are `null` until prices are loaded.
+
+### 4.1 `GET /companies/search`
+Search by name, ticker, BSE code, or ISIN. Role: any.
+
+Query: `q` (required, min 2 chars), `limit` (default 10, max 50)
+
+Response `200`: `{ "data": [CompanySummary] }`, exact symbol matches first.
 
 ### 4.2 `GET /companies/{company_ref}`
-`company_ref` is a UUID, ticker, or ISIN.
+`company_ref` is a UUID, ticker, BSE code, or ISIN. Errors: `404 COMPANY_NOT_FOUND`.
 
 Response `200`:
 ```json
 {
   "company": { "...": "Company" },
+  "market": {
+    "last_close": 412.5, "prev_close": 420.25, "change_1d_pct": -1.84, "price_date": "2026-12-01",
+    "exchange": "NSE", "high_52w": 498.0, "low_52w": 301.1, "market_cap": 1732.4, "unit": "INR_CRORE",
+    "source": "NSE bhavcopy · 1 Dec 2026"
+  },
+  "financials_status": "loaded",
   "latest_report": {
     "report_id": "r55...",
     "red_flag_score": 68,
@@ -253,10 +291,41 @@ Response `200`:
     "generated_at": "2026-11-23T18:00:00Z",
     "data_freshness": { "financials_as_of": "2026-09-30", "last_filing_checked": "2026-11-22" }
   },
-  "flag_counts": { "critical": 0, "high": 2, "medium": 3, "low": 1, "info": 4 }
+  "flag_counts": { "critical": 0, "high": 2, "medium": 3, "low": 1, "info": 4 },
+  "key_financials": {
+    "basis": "consolidated",
+    "unit": "INR_CRORE",
+    "periods": ["2024-03-31", "2025-03-31"],
+    "line_items": [
+      { "code": "net_profit", "label": "Net profit", "values": [47.9, 52.3], "source": "AR FY25 · p.96" },
+      { "code": "reserves_and_surplus", "label": "Reserves and surplus", "values": [410.2, 452.0], "source": "AR FY25 · p.92" },
+      { "code": "borrowings", "label": "Borrowings", "values": [380.4, 598.1], "source": "AR FY25 · p.92" },
+      { "code": "equity_share_capital", "label": "Equity share capital", "values": [42.0, 42.0], "source": "AR FY25 · p.92" }
+    ],
+    "pe_ratio": { "value": 34.1, "basis": "ttm", "as_of": "2026-11-28", "source": "Exchange data · 28 Nov 2026" },
+    "note": null
+  }
 }
 ```
 Returns `latest_report: null` if the company has never been analyzed.
+
+`market` is `null` until prices are loaded. Prices are end-of-day closes from the primary exchange (NSE when
+listed there); `market_cap` is the last close times shares outstanding (paid-up capital / face value from the
+latest filing), `null` without a filing. `financials_status`: `loaded` | `queued` (the request queued the
+company for the ingestion worker) | `not_available` (no XBRL results on NSE, for example BSE-only companies).
+With anything but `loaded`, `key_financials` is `null`.
+
+`key_financials` are the headline parameters shown on every company report. `periods` are oldest first and each
+`values` array follows them. A figure that is not available is `null` (never estimated), and `note` says why.
+- `net_profit`: profit after tax from the income statement (P&L).
+- `reserves_and_surplus`: reserves and surplus (other equity) from the balance sheet.
+- `borrowings`: long-term plus short-term borrowings, including current maturities.
+- `equity_share_capital`: used with reserves to compute net worth and debt to equity (borrowings / net worth).
+- `source` is a short evidence label (`NSE filing · Q4 FY26 · consolidated`) and `source_url` links to the
+  human-readable filing when there is one.
+- `pe_ratio`: last close divided by trailing-twelve-month EPS (sum of basic EPS of the last four quarters). It is market context only and does not feed the Red
+  Flag Score (see `FRAUD_DETECTION_METHODOLOGY.md` section 3.4). `null` when trailing earnings are negative or
+  not available.
 
 ### 4.3 `GET /companies/{company_ref}/financials`
 Query: `statement` (`balance_sheet` | `profit_loss` | `cash_flow`), `basis` (`standalone` | `consolidated`), `period_type` (`annual` | `quarter`), `years` (default 5).
@@ -273,6 +342,17 @@ Response `200`:
   ]
 }
 ```
+Line item codes include `revenue_from_operations`, `net_profit`, `trade_receivables`, `reserves_and_surplus`,
+`borrowings`, `equity_share_capital`, `cash_and_bank` and `cfo` (see `DATA_SCHEMA.md` section 6.2).
+
+Implemented today: `statement=profit_loss`, `period_type=quarter`, up to 8 quarters, with `revenue_from_operations`
+(banks: interest earned, shown with its own `label`), `net_profit` and `eps_basic` (unit `INR`). Each period also
+carries `sources: [{ "label": "NSE filing · Q2 FY27 · consolidated", "url": "https://..." }]`.
+
+### 4.9 `GET /companies` (browse and discover)
+Query: `sector`, `market_cap` (`large` | `mid` | `small` | `micro`), `sort` (`traded_value` default, `change_1d`,
+`name`), `limit` (default 20, max 100), `cursor`. Response: the pagination envelope (section 1.4) of
+`CompanySummary`.
 
 ### 4.4 `GET /companies/{company_ref}/forensic-metrics`
 Computed ratios (Beneish M-Score and components, CFO-to-PAT, receivable days, etc.) with history.
@@ -542,7 +622,20 @@ Response item:
 `pattern`: `layering_spoofing` | `volume_spike_pre_announcement` | `low_delivery_high_volume` | `price_band_pinging`.
 
 ### 9.2 `GET /companies/{company_ref}/price-volume`
-Query: `from`, `to`, `interval` (`1d` default). Returns OHLCV, delivery %, and circuit-hit markers for chart overlays with flags.
+Query: `range` (`1m` | `6m` | `1y` default | `5y` | `max`) or `from` / `to`, `interval` (`1d` only). Returns
+end-of-day OHLCV adjusted for splits and bonuses; delivery % and circuit markers are planned.
+
+```json
+{
+  "company_id": "1024", "exchange": "NSE", "adjusted": true, "first_date": "2025-11-03",
+  "source": "NSE bhavcopy",
+  "data": [ { "date": "2026-12-01", "open": 418.0, "high": 421.4, "low": 409.0, "close": 412.5, "volume": 182340 } ]
+}
+```
+Adjustment: bonuses and splits recorded from NSE corporate actions. Every price before an ex-date is multiplied by
+that action's factor (bonus a:b gives b / (a + b); a face-value change from X to Y gives Y / X) and volume is
+divided by it. `change_1d_pct` on an ex-date uses the adjusted previous close. BSE-only companies are not
+adjusted yet.
 
 ---
 
@@ -590,6 +683,35 @@ Alert object:
   "deep_link": "abhimanyu://company/EXAMPLE/flags/f3a1..."
 }
 ```
+
+### 10.6 `POST /feed`
+The personalized home feed. Until server-side profiles exist (`users`, `watchlists`), the client sends the
+preferences from its onboarding profile; once auth is wired the server reads them for the caller and the body
+becomes optional.
+
+Request:
+```json
+{ "watchlist": ["TCS", "500002"], "sectors": ["IT services"], "market_caps": ["large", "mid"], "exchanges": ["NSE", "BSE"], "limit": 30 }
+```
+Response `200`:
+```json
+{
+  "data": [
+    {
+      "company": { "...": "CompanySummary" },
+      "reason": "watchlist",
+      "reason_label": "On your watchlist",
+      "events": [ { "type": "price_move", "label": "Down 6.2% on 1 Dec" }, { "type": "results", "label": "Results filed 8 Oct" } ],
+      "sparkline": [401.2, 405.0, 412.5]
+    }
+  ],
+  "unmatched_watchlist": ["XYZ"],
+  "price_date": "2026-12-01"
+}
+```
+`reason`: `watchlist` | `sector` | `peer` | `discover`. Ranking: reason weight (watchlist > sector > peer >
+discover) plus recent events (large one-day move, results filed in the last 14 days); at most four companies
+per sector outside the watchlist. `sparkline` is about 60 adjusted closes over the last year.
 
 ### 10.4 Push payload (FCM)
 ```json
@@ -640,6 +762,11 @@ Role: `admin`. Not exposed to the mobile app.
 | `POST /admin/companies/{company_ref}/reanalyze` | Force a re-run bypassing cache |
 | `GET /admin/agent-runs/{run_id}` | Full audit trail (inputs, outputs, model, prompt version, tokens) |
 | `GET /admin/usage/llm` | Token usage and rate-limit headroom |
+
+### `GET /data/status` (Public)
+What the market-data store holds: `{ "backend": "local", "companies": 5124, "price_date": "2026-12-01",
+"price_days": 278, "financials_companies": 104, "queued": 3, "last_runs": [ { "kind": "prices", "finished_at": "...",
+"status": "ok", "detail": "..." } ] }`. The app uses it to say when data is missing instead of guessing.
 
 ### Public health check
 `GET /health` (Public) returns `{ "status": "ok", "version": "0.1.0" }` for hosting-platform probes.

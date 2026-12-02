@@ -12,3 +12,14 @@ uv run ruff check .
 ```
 
 Interactive API docs: http://localhost:8000/docs
+
+Real market data (official NSE/BSE files, stored in `data/market.sqlite3`):
+
+```bash
+uv run python -m app.ingestion setup    # first time
+uv run python -m app.ingestion daily    # each evening
+```
+
+See section 6.3 of [docs/SETUP_AND_WORKFLOW.md](../docs/SETUP_AND_WORKFLOW.md). Layout: `app/market/` (store
+interface, local SQLite store, Postgres placeholder, metrics, feed), `app/ingestion/` (sources and jobs),
+`app/api/market.py` (routes).

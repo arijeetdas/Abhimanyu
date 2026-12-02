@@ -25,20 +25,43 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status?: number,
+    /** `error.code` from the documented error body (docs/API_SPECIFICATION.md section 1.5). */
+    public code?: string,
   ) {
     super(message);
   }
 }
 
-export async function apiGet<T>(path: string, timeoutMs = 5000): Promise<T> {
+/**
+ * AUTH PLACEHOLDER (owner: auth). Requests send `Authorization: Bearer <token>` once a provider is set.
+ * In Firebase mode, call this from src/providers/auth-provider.tsx after sign-in, for example
+ * `setAuthTokenProvider(() => firebaseUser.getIdToken())`, and `setAuthTokenProvider(null)` on sign-out.
+ * The backend checks the token in backend/app/api/deps.py. Demo mode sends no token.
+ */
+let tokenProvider: (() => Promise<string | null>) | null = null;
+export function setAuthTokenProvider(provider: (() => Promise<string | null>) | null) {
+  tokenProvider = provider;
+}
+
+async function request<T>(method: 'GET' | 'POST', path: string, body: unknown, timeoutMs: number): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const token = tokenProvider ? await tokenProvider() : null;
     const res = await fetch(path.startsWith('http') ? path : `${API_BASE_URL}${path}`, {
+      method,
       signal: controller.signal,
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : null),
+        ...(token ? { Authorization: `Bearer ${token}` } : null),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    if (!res.ok) throw new ApiError(`Request failed with ${res.status}`, res.status);
+    if (!res.ok) {
+      const err = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      throw new ApiError(err?.error?.message ?? `Request failed with ${res.status}`, res.status, err?.error?.code);
+    }
     return (await res.json()) as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
@@ -46,4 +69,12 @@ export async function apiGet<T>(path: string, timeoutMs = 5000): Promise<T> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function apiGet<T>(path: string, timeoutMs = 5000): Promise<T> {
+  return request<T>('GET', path, undefined, timeoutMs);
+}
+
+export function apiPost<T>(path: string, body: unknown, timeoutMs = 10000): Promise<T> {
+  return request<T>('POST', path, body, timeoutMs);
 }

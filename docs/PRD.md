@@ -379,9 +379,9 @@ implementation.
   Annual reports          Public BSE/NSE PDF      Auditor notes, MD&A,
                           links                   notes to accounts
 
-  Financial fundamentals  Screener.in and         Multi-year financial
-                          yfinance for prototype  statements and ratios
-                          research                
+  Financial fundamentals  NSE XBRL results and    Multi-year financial
+                          NSE/BSE bhavcopy        statements and ratios
+                          (official files)        
 
   Production financial    CMIE Prowess or         More comprehensive
   data                    Refinitiv               financial analysis,

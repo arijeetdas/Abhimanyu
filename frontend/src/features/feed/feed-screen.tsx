@@ -1,43 +1,29 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { LoadingScreen } from '@/components/loading-screen';
-import { ScoreFigure } from '@/components/score/score-parts';
+import { Sparkline } from '@/components/market/price-chart';
 import { Button } from '@/components/ui/button';
-import { Segmented } from '@/components/ui/choice';
+import { Chip, Segmented } from '@/components/ui/choice';
 import { Divider, EvidenceTag } from '@/components/ui/misc';
 import { Text } from '@/components/ui/text';
 import { Radius } from '@/constants/theme';
 import { useLayout } from '@/hooks/use-layout';
 import { useTheme } from '@/hooks/use-theme';
+import { formatChange, formatDate, formatPrice } from '@/lib/market/format';
+import { useFeed } from '@/lib/market/queries';
+import type { FeedItem } from '@/lib/market/types';
 import { HORIZONS, labelOf, RISK } from '@/lib/profile/options';
-import type { UserProfile } from '@/lib/profile/types';
-import { BAND_LABEL, bandOf, COMPANIES, SAMPLE_NOTICE, type Band, type Company } from '@/lib/sample/companies';
+import type { NumberFormat, UserProfile } from '@/lib/profile/types';
+import { COMPANIES } from '@/lib/sample/companies';
 import { useAuth } from '@/providers/auth-provider';
 
-import { useAppShell } from '../app-shell/app-context';
 import { PageHeader } from '../app-shell/page-header';
+import { DataUnavailable } from '../market/data-unavailable';
 
-type Filter = 'all' | 'watchlist' | 'review';
-type Item = { company: Company; reason: string; onWatchlist: boolean };
+type Filter = 'all' | 'watchlist';
 
 const pointer = Platform.OS === 'web' ? ({ cursor: 'pointer' } as ViewStyle) : null;
-const RANK: Record<Band, number> = { low: 0, moderate: 1, elevated: 2, high: 3 };
-/** notification_prefs.min_severity -> lowest band that "needs review". */
-const MIN_BAND: Record<string, number> = { low: 0, medium: 1, high: 2, critical: 3 };
-
-function buildFeed(profile: UserProfile): Item[] {
-  const watch = new Set(profile.watchlist.map((s) => s.toUpperCase()));
-  const sectors = new Set(profile.sectors);
-  const items = COMPANIES.map((c) => {
-    const onWatchlist = watch.has(c.ticker);
-    const reason = onWatchlist ? 'On your watchlist' : sectors.has(c.sector) ? 'Sector you follow' : 'Peer scan';
-    return { company: c, reason, onWatchlist, rank: onWatchlist ? 0 : sectors.has(c.sector) ? 1 : 2 };
-  });
-  items.sort((a, b) => a.rank - b.rank || b.company.score - a.company.score);
-  return items;
-}
 
 export function FeedScreen() {
   const { profile } = useAuth();
@@ -48,46 +34,47 @@ export function FeedScreen() {
 function Feed({ profile }: { profile: UserProfile }) {
   const t = useTheme();
   const { isDesktop, isTablet } = useLayout();
-  const { openAsk } = useAppShell();
   const params = useLocalSearchParams<{ filter?: string }>();
-  const filter: Filter = params.filter === 'watchlist' || params.filter === 'review' ? params.filter : 'all';
+  const filter: Filter = params.filter === 'watchlist' ? 'watchlist' : 'all';
+  const feed = useFeed(profile);
+  const format = profile.locale.numberFormat;
 
-  const feed = useMemo(() => buildFeed(profile), [profile]);
-  const reviewFrom = MIN_BAND[profile.notificationPrefs.min_severity] ?? 2;
-  const visible = feed.filter((i) => (filter === 'watchlist' ? i.onWatchlist : filter === 'review' ? RANK[bandOf(i.company.score)] >= Math.max(reviewFrom, 1) : true));
-  const unanalysed = profile.watchlist.filter((s) => !COMPANIES.some((c) => c.ticker === s.toUpperCase()));
-  const counts = (['low', 'moderate', 'elevated', 'high'] as Band[]).map((b) => ({ band: b, n: feed.filter((i) => bandOf(i.company.score) === b).length }));
-  const reviewCount = feed.filter((i) => RANK[bandOf(i.company.score)] >= Math.max(reviewFrom, 1)).length;
-
+  const items = feed.data?.data ?? [];
+  const visible = filter === 'watchlist' ? items.filter((i) => i.reason === 'watchlist') : items;
+  const priceDate = feed.data?.price_date ?? null;
   const horizon = labelOf(HORIZONS, profile.horizon);
   const risk = labelOf(RISK, profile.riskTolerance);
-  const tuned = [horizon && `${horizon} holding period`, risk && `${risk.toLowerCase()} risk appetite`, profile.sectors.length ? profile.sectors.slice(0, 3).join(', ') : null].filter(Boolean).join(' · ');
+  const tuned = [profile.sectors.length ? profile.sectors.slice(0, 3).join(', ') + (profile.sectors.length > 3 ? ` +${profile.sectors.length - 3}` : '') : null, profile.marketCaps.length ? profile.marketCaps.join(', ') : null, horizon && `${horizon} holding period`, risk && `${risk.toLowerCase()} risk appetite`]
+    .filter(Boolean)
+    .join(' · ');
   const pad = isDesktop ? 32 : 16;
 
   return (
     <View style={{ flex: 1 }}>
-      <PageHeader title="Your feed" subtitle={`Analysed 28 Nov 2026 · ${SAMPLE_NOTICE.toLowerCase()}`} />
-      <ScrollView contentContainerStyle={[styles.scroll, { padding: pad, paddingBottom: pad + 24 }]}>
+      <PageHeader title="Your feed" subtitle={priceDate ? `End-of-day prices · ${formatDate(priceDate)}` : 'End-of-day prices from NSE and BSE'} />
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: pad, paddingBottom: pad + 24 }}>
         <View style={styles.column}>
-          {/* What the feed is tuned to + the band counts */}
           <View style={[styles.banner, { backgroundColor: t.backgroundElement, borderColor: t.border }, isDesktop && styles.bannerDesktop]}>
             <View style={{ flex: 1, gap: 6 }}>
               <Text variant="body" weight="medium">
                 Ordered by what you watch and follow
               </Text>
               <Text variant="small" tone="textSecondary">
-                {tuned || 'Answer the setup questions to tune this feed'}
-                {`. Findings are explained in ${profile.explanationStyle === 'plain' ? 'plain language' : profile.explanationStyle === 'technical' ? 'technical terms' : 'balanced terms'}.`}
+                {tuned || 'Follow sectors or add companies to your watchlist to tune this feed'}
               </Text>
             </View>
             <View style={styles.stats}>
-              {counts.map((c) => (
-                <View key={c.band} style={[styles.stat, { borderColor: t.border }, !isDesktop && { flexBasis: '46%' }]}>
+              {[
+                { label: 'Watching', value: String(profile.watchlist.length) },
+                { label: 'Sectors', value: String(profile.sectors.length) },
+                { label: 'In your feed', value: feed.data ? String(items.length) : MISSING_STAT },
+              ].map((s) => (
+                <View key={s.label} style={[styles.stat, { borderColor: t.border }]}>
                   <Text variant="meta" tone="textMuted">
-                    {BAND_LABEL[c.band]}
+                    {s.label}
                   </Text>
                   <Text mono weight="medium" style={styles.statFigure}>
-                    {c.n}
+                    {s.value}
                   </Text>
                 </View>
               ))}
@@ -98,49 +85,71 @@ function Feed({ profile }: { profile: UserProfile }) {
             <Segmented<Filter>
               options={[
                 { value: 'all', label: 'All' },
-                { value: 'watchlist', label: 'Watchlist' },
-                { value: 'review', label: `Needs review · ${reviewCount}` },
+                { value: 'watchlist', label: `Watchlist · ${items.filter((i) => i.reason === 'watchlist').length}` },
               ]}
               value={filter}
               onChange={(v) => router.setParams({ filter: v === 'all' ? undefined : v })}
             />
+            <Button label="Find companies" size="sm" variant="ghost" onPress={() => router.push('/search')} />
           </View>
 
-          {visible.length === 0 ? (
+          {feed.error ? (
+            <DataUnavailable error={feed.error} onRetry={() => feed.refetch()} />
+          ) : !feed.data ? (
+            <Text variant="small" tone="textMuted">
+              Loading your feed
+            </Text>
+          ) : !priceDate && items.length === 0 ? (
+            <DataUnavailable empty onRetry={() => feed.refetch()} />
+          ) : visible.length === 0 ? (
             <View style={[styles.empty, { borderColor: t.border }]}>
               <Text variant="body" weight="medium">
-                {filter === 'watchlist' ? 'None of your watchlist companies have a report yet' : 'Nothing needs review right now'}
+                Your watchlist is empty
               </Text>
               <Text variant="small" tone="textSecondary">
-                {filter === 'watchlist' ? 'Reports appear here once live analysis covers them. The sample companies below show what a report looks like.' : 'Companies appear here when their Red Flag Score reaches your alert level.'}
+                Open any company and choose Add to watchlist. Watched companies always come first in your feed.
               </Text>
             </View>
           ) : (
-            <View style={[styles.grid, { gap: 16 }]}>
+            <View style={styles.grid}>
               {visible.map((i) => (
-                <FeedCard key={i.company.ticker} item={i} style={{ flexBasis: isTablet ? '45%' : '100%' }} onAsk={() => openAsk(i.company)} explanation={profile.explanationStyle} />
+                <FeedCard key={i.company.id} item={i} format={format} style={{ flexBasis: isTablet ? '45%' : '100%' }} />
               ))}
             </View>
           )}
 
-          {unanalysed.length > 0 && filter !== 'review' && (
-            <View style={[styles.unanalysed, { borderColor: t.border }]}>
+          {feed.data && feed.data.unmatched_watchlist.length > 0 && (
+            <View style={[styles.note, { borderColor: t.border }]}>
               <Text variant="small" weight="medium">
-                On your watchlist, not analysed yet
+                On your watchlist, not found on NSE or BSE
               </Text>
               <Text variant="caption" tone="textSecondary">
-                No report exists for these yet. They are analysed as soon as the live data pipeline covers them.
+                Check the symbol, or search for the company and add it again.
               </Text>
-              <View style={styles.symbols}>
-                {unanalysed.map((s) => (
+              <View style={styles.wrap}>
+                {feed.data.unmatched_watchlist.map((s) => (
                   <EvidenceTag key={s}>{s}</EvidenceTag>
                 ))}
               </View>
             </View>
           )}
 
+          <View style={[styles.note, { borderColor: t.border }]}>
+            <Text variant="small" weight="medium">
+              Forensic reports
+            </Text>
+            <Text variant="caption" tone="textSecondary">
+              Red Flag Scores appear when the forensic analysis covers a company; none are estimated before that. These fictional sample reports show what it will add.
+            </Text>
+            <View style={styles.wrap}>
+              {COMPANIES.map((c) => (
+                <Chip key={c.ticker} label={c.name} selected={false} onPress={() => router.push(`/sample/${c.ticker}`)} />
+              ))}
+            </View>
+          </View>
+
           <Text variant="meta" tone="textMuted">
-            Risk indicators are for review only. They do not establish that wrongdoing has occurred and are not investment advice.
+            End-of-day exchange data, shown for research. Not investment advice.
           </Text>
         </View>
       </ScrollView>
@@ -148,11 +157,13 @@ function Feed({ profile }: { profile: UserProfile }) {
   );
 }
 
-function FeedCard({ item, style, onAsk, explanation }: { item: Item; style: ViewStyle; onAsk: () => void; explanation: UserProfile['explanationStyle'] }) {
+const MISSING_STAT = '—';
+
+function FeedCard({ item, format, style }: { item: FeedItem; format: NumberFormat; style: ViewStyle }) {
   const t = useTheme();
   const c = item.company;
-  const top = c.flags[0];
-  const open = () => router.push(`/company/${c.ticker}`);
+  const open = () => router.push(`/company/${encodeURIComponent(c.ticker)}`);
+  const symbols = [c.market_symbols.nse, c.market_symbols.bse].filter(Boolean).join(' · ');
   return (
     <Pressable onPress={open} accessibilityRole="link" accessibilityLabel={`Open report for ${c.name}`} style={[{ flexGrow: 1 }, style, pointer]}>
       {(s) => {
@@ -166,32 +177,45 @@ function FeedCard({ item, style, onAsk, explanation }: { item: Item; style: View
                     {c.ticker}
                   </Text>
                   <Text variant="meta" tone="textMuted">
-                    {item.reason}
+                    {item.reason_label}
                   </Text>
                 </View>
                 <Text variant="caption" tone="textSecondary" numberOfLines={1}>
-                  {`${c.name} · ${c.sector}`}
+                  {[c.name, c.sector].filter(Boolean).join(' · ')}
                 </Text>
               </View>
-              <ScoreFigure score={c.score} size={28} />
+              {c.last_close != null ? (
+                <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                  <Text variant="body" mono weight="medium">
+                    {formatPrice(c.last_close, format)}
+                  </Text>
+                  <Text variant="meta" mono tone="textMuted">
+                    {formatChange(c.change_1d_pct)}
+                  </Text>
+                </View>
+              ) : null}
             </View>
-            <Text variant="small" tone="textSecondary" style={{ lineHeight: 21 }}>
-              {c.summary[explanation]}
-            </Text>
-            {top ? (
-              <View style={styles.topFlag}>
-                <Text variant="caption" style={{ flex: 1 }} numberOfLines={2}>
-                  {top.title}
-                </Text>
-                <EvidenceTag>{top.source}</EvidenceTag>
+            <View style={styles.trend}>
+              <Sparkline values={item.sparkline} width={140} />
+              <View style={{ flex: 1, gap: 4 }}>
+                {item.events.length ? (
+                  item.events.map((e) => (
+                    <Text key={e.label} variant="caption">
+                      {e.label}
+                    </Text>
+                  ))
+                ) : (
+                  <Text variant="caption" tone="textMuted">
+                    No major moves or filings recently
+                  </Text>
+                )}
               </View>
-            ) : null}
+            </View>
             <Divider />
             <View style={styles.cardFoot}>
-              <Text variant="meta" mono tone="textMuted" style={{ flex: 1 }}>
-                {`${c.flags.length} ${c.flags.length === 1 ? 'flag' : 'flags'} · ${c.exchange}: ${c.ticker}`}
+              <Text variant="meta" mono tone="textMuted" style={{ flex: 1 }} numberOfLines={1}>
+                {`${symbols} · score not analysed`}
               </Text>
-              <Button label="Ask" size="sm" variant="ghost" onPress={onAsk} />
               <Button label="Open report" size="sm" variant="secondary" onPress={open} />
             </View>
           </View>
@@ -202,21 +226,20 @@ function FeedCard({ item, style, onAsk, explanation }: { item: Item; style: View
 }
 
 const styles = StyleSheet.create({
-  scroll: { flexGrow: 1 },
   column: { width: '100%', maxWidth: 1200, alignSelf: 'center', gap: 20 },
   banner: { borderWidth: 1, borderRadius: Radius.lg, padding: 20, gap: 16 },
   bannerDesktop: { flexDirection: 'row', alignItems: 'center', gap: 32 },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  stat: { flex: 1, minWidth: 96, borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
+  stat: { flexGrow: 1, minWidth: 96, borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
   statFigure: { fontSize: 24, lineHeight: 26 },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap' },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   card: { borderWidth: 1, borderRadius: Radius.lg, padding: 20, gap: 14, height: '100%' },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   tickerRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },
-  topFlag: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  cardFoot: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  trend: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  cardFoot: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   empty: { borderWidth: 1, borderStyle: 'dashed', borderRadius: Radius.lg, padding: 24, gap: 6 },
-  unanalysed: { borderWidth: 1, borderRadius: Radius.lg, padding: 20, gap: 8 },
-  symbols: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  note: { borderWidth: 1, borderRadius: Radius.lg, padding: 20, gap: 8 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
 });

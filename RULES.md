@@ -89,23 +89,30 @@ Abhimanyu/
 │       │   ├── index.tsx    "/" -> features/entry/entry(.web).tsx
 │       │   ├── (auth)/      login, register, forgot-password (signed-out only)
 │       │   ├── onboarding/  signed in, onboarding not finished
-│       │   └── (app)/       signed in and onboarded: home (feed), company/[ticker] (report)
-│       ├── features/        screen logic by feature: landing, auth, onboarding, entry, app-shell, feed, company
-│       ├── components/      shared UI: ui/ (design system), score/ (score visuals), backdrop/ (shader)
+│       │   └── (app)/       signed in and onboarded: home (feed), search, company/[ticker] (real
+│       │                    company report), sample/[ticker] (fictional sample report)
+│       ├── features/        screen logic by feature: landing, auth, onboarding, entry, app-shell, feed, search,
+│       │                    company, market
+│       ├── components/      shared UI: ui/ (design system), score/, market/ (price chart), backdrop/ (shader)
 │       ├── constants/       theme.ts (design tokens)
 │       ├── hooks/           use-layout, use-theme, use-api-health, ...
-│       ├── lib/             api client, auth backends, profile model, storage, sample/ (fictional data)
+│       ├── lib/             api client, auth backends, profile model, storage, market/ (real data: types,
+│       │                    query hooks, formatters), sample/ (fictional data)
 │       └── providers/       React context providers (auth)
 ├── backend/                 FastAPI service
-│   ├── app/                 main.py, config.py, api/ (routers under /api/v1)
+│   ├── app/                 main.py, config.py, api/ (routers under /api/v1, deps.py auth placeholder),
+│   │                        market/ (store interface, local SQLite store, Postgres placeholder, metrics,
+│   │                        feed), ingestion/ (official NSE/BSE sources, jobs: python -m app.ingestion)
 │   └── tests/               pytest
+├── data/                    git-ignored: local market-data store (market.sqlite3) and raw-file cache
 ├── docs/                    design docs, ENGINEERING_PLAN, SETUP_AND_WORKFLOW, CHANGELOG
 ├── .github/workflows/ci.yml CI: app type-check, lint, web build; backend lint + tests; toolkit check
 └── .githooks/pre-commit     blocks secrets and files over 50 MB
 ```
 
 Planned (create when the work starts, following `docs/ARCHITECTTURE.md`): `backend/app/agents/`,
-`backend/app/graph/`, `backend/app/ingestion/`, `backend/workers/`, `ml/`, `infra/docker-compose.yml`.
+`backend/app/graph/`, `backend/workers/` (Celery; `python -m app.ingestion worker` is the local stand-in), `ml/`,
+`infra/docker-compose.yml`.
 
 ---
 
@@ -267,8 +274,17 @@ for f in scripts/dev/*.mjs; do node --check "$f"; done   # when touching the too
   `dev doctor` on a branch.
 - Antigravity IDE's launcher is `antigravity-ide` (older installs: `antigravity`); it and Cursor use Open VSX, so
   some VS Code extensions may be missing there. Never update an editor from a terminal running inside it.
-- Until the API serves real data, screens read `src/lib/sample/` (fictional companies only, labelled as sample
-  data). Keep its types in the shape of `docs/API_SPECIFICATION.md` so the swap to the API is a data change only.
+- Real companies come only from the API (`src/lib/market/`); fictional companies only from `src/lib/sample/`,
+  under `/sample/`. Never mix them, never show a score for a real company before the pipeline produces one, and
+  when the API is offline say so instead of falling back to sample numbers.
+- Market data comes from official NSE/BSE files only (no yfinance, no live prices). Requests never fetch from
+  NSE/BSE; ingestion jobs do, politely, and stop when refused. Do not add cookie or header tricks.
+- A bhavcopy's previous close is not restated on an ex-date (TECHM's 1:1 bonus looked like a 48% fall). Adjust
+  prices only from recorded corporate actions (`corporate_actions`).
+- `nseindia.com` now redirects to `nseindia.in`; filings point to `nsearchives.nseindia.in`. Keep URLs in
+  `backend/app/config.py` and follow redirects instead of hard-coding hosts.
+- Expo Router's typed routes (`.expo/types/router.d.ts`) only regenerate when `npx expo start` runs. After adding
+  a route, start the dev server once before `npx tsc --noEmit`, or new hrefs fail to type-check locally.
 
 ---
 

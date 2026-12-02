@@ -434,6 +434,33 @@ uv add <package>                                                 # add a depende
 Open http://localhost:8000/docs for the interactive API docs and http://localhost:8000/health for the health
 check. Settings come from `backend/.env` (see `backend/.env.example`).
 
+### 6.3 Real market data (companies, prices, results), from `backend/`
+
+The feed, search and company reports show real listed companies. The data comes only from official exchange
+files: the NSE equity list and index lists (sectors, cap size), NSE and BSE daily bhavcopies (end-of-day
+prices), NSE corporate actions (bonuses and splits) and XBRL results filed on NSE. No yfinance, no live prices.
+It is stored locally in `data/market.sqlite3` (git-ignored), so every teammate loads it once:
+
+```bash
+uv run python -m app.ingestion setup      # first time, about 1.5 hours: companies, 1 year of prices,
+                                          # bonuses/splits, Nifty 100 results
+uv run python -m app.ingestion daily      # each evening after 6 pm IST: new prices and results
+uv run python -m app.ingestion worker     # optional: fetch results for companies people open
+uv run python -m app.ingestion status     # what is loaded
+uv run python -m app.ingestion financials --symbols TCS,INFY   # results for specific companies
+```
+
+Opening a company whose results are not loaded queues it; `worker` (or the next `daily`) fetches it, and the
+page fills in on its own. The ingestion asks NSE and BSE politely (one request a second, cached filings) and
+stops if a source refuses; do not lower `INGEST_DELAY_SECONDS` or work around a block.
+
+Placeholders for teammates: the database owner implements `backend/app/market/postgres_store.py`
+(`DATA_BACKEND=postgres`), the auth owner wires `backend/app/api/deps.py` and `setAuthTokenProvider` in
+`frontend/src/lib/api.ts`. Until then everything runs locally, like the demo accounts.
+
+Static web hosting: `/company/<symbol>` pages are not pre-rendered (there are thousands), so the host must
+rewrite `/company/*` to `company/[ticker].html` from `npx expo export`. The dev server needs nothing.
+
 <!-- topic: git -->
 ## 7. Git by hand
 

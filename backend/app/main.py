@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.api.errors import install_error_handlers
 from app.api.v1 import router as v1_router
 from app.config import get_settings
 
@@ -18,6 +19,8 @@ app = FastAPI(
     version=__version__,
     description="AI-powered forensic intelligence for the Indian stock market.",
 )
+
+install_error_handlers(app)
 
 app.add_middleware(
     CORSMiddleware,

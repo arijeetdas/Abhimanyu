@@ -310,9 +310,9 @@ as a definitive fraud verdict.
   auditor notes           links                   Tesseract OCR, Gemini
                                                   Flash
 
-  Financial fundamentals  Screener.in and         BeautifulSoup, yfinance
-                          yfinance for prototype  
-                          research                
+  Financial fundamentals  NSE XBRL results, NSE/  Python standard library
+                          BSE bhavcopy (official  (urllib, csv, xml); no
+                          files; no yfinance)     yfinance or scraping
 
   Production financial    CMIE Prowess or         Provider integration
   data                    Refinitiv, subject to   
